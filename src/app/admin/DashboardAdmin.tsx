@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase, errMsg } from "@/lib/supabase";
 import { rupiah } from "@/lib/format";
+import { ChevronLeft, ChevronRight, CalendarDays, Loader2, ArrowUpRight, ArrowDownRight } from "lucide-react";
+import { Button, Segmented } from "@/components/ui/kit";
 import type { Outlet } from "@/lib/types";
 
 type Period = "day" | "week" | "month";
@@ -14,8 +16,8 @@ type Dash = {
   series: Point[]; generated_at: string;
 };
 
-const CUR_COLOR = "#b45f24";  // periode ini
-const PREV_COLOR = "#a3a3a3"; // periode sebelumnya (garis putus-putus, pembanding)
+const CUR_COLOR = "#0a9b95";  // periode ini (tosca)
+const PREV_COLOR = "#c4bfb8"; // periode sebelumnya (garis putus-putus, pembanding)
 const HARI = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 
 // ---- utilitas tanggal (string YYYY-MM-DD, tanpa jam supaya aman zona waktu) ----
@@ -77,83 +79,88 @@ export default function DashboardAdmin({ outletId, outlets, isOwner, initialPeri
   const avg = (s?: Stats) => (s && s.transactions ? Math.round(s.total_sales / s.transactions) : 0);
   const ipt = (s?: Stats) => (s && s.transactions ? s.items_sold / s.transactions : 0);
 
-  return (
-    <section className="p-4">
-      <div className="rounded-2xl bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-baseline gap-x-3">
-          <h1 className="text-xl font-bold text-kopi-900">Dashboard Penjualan</h1>
-          <span className="text-sm text-gray-500">
-            {scope === "all" ? "Semua outlet" : outlets.find((o) => o.id === outletId)?.name}
-            {data && ` · diperbarui ${new Date(data.generated_at).toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta" })}`}
-          </span>
-        </div>
+  const outletName = scope === "all" ? "Semua outlet" : outlets.find((o) => o.id === outletId)?.name;
+  const updated = data && new Date(data.generated_at).toLocaleString("id-ID", { dateStyle: "long", timeStyle: "medium", timeZone: "Asia/Jakarta" });
 
-        {/* Filter: periode, navigasi tanggal, cakupan outlet */}
-        <div className="mt-4 flex flex-wrap items-center gap-3 border-b pb-4">
-          <div className="flex overflow-hidden rounded-lg ring-1 ring-kopi-200">
-            {(["day", "week", "month"] as Period[]).map((k) => (
-              <button key={k} onClick={() => setPeriod(k)} className={`px-4 py-2 text-sm ${period === k ? "bg-kopi-900 text-white" : "hover:bg-kopi-50"}`}>
-                {{ day: "Harian", week: "Mingguan", month: "Bulanan" }[k]}
-              </button>
-            ))}
+  return (
+    <div className="p-4 md:p-6">
+      <section className="rounded-[var(--radius-card)] bg-surface ring-1 ring-line">
+        {/* Judul */}
+        <header className="flex flex-wrap items-end gap-x-4 gap-y-1 px-5 pt-5 md:px-7 md:pt-6">
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight">Dashboard Penjualan</h1>
+            <p className="mt-1 flex items-center gap-2 text-sm text-ink-3">
+              {outletName}
+              {updated && <><span className="text-line">•</span>Diperbarui {updated}</>}
+              {loading && <Loader2 size={14} className="animate-spin" />}
+            </p>
           </div>
-          <div className="flex items-center overflow-hidden rounded-lg ring-1 ring-kopi-200">
-            <button onClick={() => setDate(shift(date, period, -1))} className="px-3 py-2 hover:bg-kopi-50" aria-label="Periode sebelumnya">‹</button>
-            <label className="relative px-3 py-2 text-sm">
-              {data ? (data.start === data.end ? fmtTgl(data.start, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : `${fmtTgl(data.start)} – ${fmtTgl(data.end)}`) : "..."}
-              <input type="date" value={date} max={todayWIB()} onChange={(e) => e.target.value && setDate(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" />
-            </label>
-            <button onClick={() => setDate(shift(date, period, 1))} disabled={isFuture} className="px-3 py-2 hover:bg-kopi-50 disabled:opacity-30" aria-label="Periode berikutnya">›</button>
-          </div>
-          {date !== todayWIB() && <button onClick={() => setDate(todayWIB())} className="text-sm text-kopi-600 underline">Hari ini</button>}
           {isOwner && outlets.length > 1 && (
-            <select value={scope} onChange={(e) => setScope(e.target.value as "outlet" | "all")} className="ml-auto rounded-lg border px-2 py-2 text-sm">
+            <select value={scope} onChange={(e) => setScope(e.target.value as "outlet" | "all")} className="ml-auto rounded-xl bg-surface px-3 py-2 text-sm font-semibold ring-1 ring-line">
               <option value="outlet">Outlet ini</option>
               <option value="all">Semua outlet</option>
             </select>
           )}
-          {loading && <span className="text-xs text-gray-400">memuat...</span>}
+        </header>
+
+        {/* Filter */}
+        <div className="mx-5 mt-5 flex flex-wrap items-center gap-2 border-y border-line py-4 md:mx-7">
+          <Segmented value={period} onChange={setPeriod} options={[["day", "Harian"], ["week", "Mingguan"], ["month", "Bulanan"]]} />
+          <div className="flex items-center rounded-xl ring-1 ring-line">
+            <button onClick={() => setDate(shift(date, period, -1))} className="grid h-10 w-10 place-items-center rounded-l-xl border-r border-line text-ink-2 hover:bg-canvas" aria-label="Periode sebelumnya"><ChevronLeft size={18} /></button>
+            <label className="relative flex cursor-pointer items-center gap-2 px-4 text-sm font-bold">
+              <CalendarDays size={16} className="text-primary" />
+              {data ? `${fmtTgl(data.start)} – ${fmtTgl(data.end)}` : "…"}
+              <input type="date" value={date} max={todayWIB()} onChange={(e) => e.target.value && setDate(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" />
+            </label>
+            <button onClick={() => setDate(shift(date, period, 1))} disabled={isFuture} className="grid h-10 w-10 place-items-center rounded-r-xl border-l border-line text-ink-2 hover:bg-canvas disabled:opacity-30" aria-label="Periode berikutnya"><ChevronRight size={18} /></button>
+          </div>
+          {date !== todayWIB() && <Button variant="ghost" onClick={() => setDate(todayWIB())}>Hari ini</Button>}
         </div>
 
-        {error && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        {error && <p className="mx-5 mt-5 rounded-xl bg-danger-soft p-3 text-sm text-danger md:mx-7">{error}</p>}
+        {!data && !error && <div className="mx-5 my-6 h-40 animate-pulse rounded-2xl bg-line md:mx-7" />}
 
         {c && p && data && (
           <>
-            <div className="mt-4 grid gap-4 lg:grid-cols-[1.2fr_1fr_1.6fr]">
+            {/* Angka utama */}
+            <div className="grid gap-6 px-5 py-6 md:px-7 lg:grid-cols-[1.25fr_1fr_1.7fr] lg:items-center">
               <div>
                 <Label text="Total Penjualan" change={pct(c.total_sales, p.total_sales)} />
-                <div className="text-3xl font-bold text-kopi-900">{rupiah(c.total_sales)}</div>
-                <div className="mt-2 space-y-0.5 text-sm text-gray-600">
-                  <div>Akumulasi dari awal bulan <b>{rupiah(data.month_to_date)}</b></div>
-                  {data.month_projection != null && <div>Proyeksi bulan ini <b>{rupiah(data.month_projection)}</b></div>}
+                <p className="tabular mt-1 text-4xl font-extrabold tracking-tight">{rupiah(c.total_sales)}</p>
+                <div className="mt-3 space-y-1 text-sm text-ink-2">
+                  <p>Akumulasi dari awal bulan <b className="tabular text-ink">{rupiah(data.month_to_date)}</b></p>
+                  {data.month_projection != null && <p>Proyeksi bulan ini <b className="tabular text-ink">{rupiah(data.month_projection)}</b></p>}
                 </div>
               </div>
-              <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-5 lg:grid-cols-1">
                 <div>
                   <Label text="Penjualan Belum Dibayar" change={null} />
-                  <div className={`text-xl font-bold ${c.unpaid_sales > 0 ? "text-amber-700" : ""}`}>{rupiah(c.unpaid_sales)}</div>
+                  <p className={`tabular mt-1 text-2xl font-extrabold tracking-tight ${c.unpaid_sales > 0 ? "text-warn" : ""}`}>{rupiah(c.unpaid_sales)}</p>
                 </div>
                 <div>
                   <Label text="Penjualan Terbayar" change={pct(c.paid_sales, p.paid_sales)} />
-                  <div className="text-xl font-bold">{rupiah(c.paid_sales)}</div>
+                  <p className="tabular mt-1 text-2xl font-extrabold tracking-tight">{rupiah(c.paid_sales)}</p>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-kopi-100">
-                <Tile label="Transaksi" value={c.transactions.toLocaleString("id-ID")} change={pct(c.transactions, p.transactions)} />
-                <Tile label="Penjualan per Transaksi" value={rupiah(avg(c))} change={pct(avg(c), avg(p))} />
-                <Tile label="Produk Terjual" value={c.items_sold.toLocaleString("id-ID")} change={pct(c.items_sold, p.items_sold)} />
+              <div className="grid grid-cols-2 overflow-hidden rounded-2xl bg-canvas ring-1 ring-line">
+                <Tile label="Transaksi" value={c.transactions.toLocaleString("id-ID")} change={pct(c.transactions, p.transactions)} className="border-b border-r border-line" />
+                <Tile label="Penjualan per Transaksi" value={rupiah(avg(c))} change={pct(avg(c), avg(p))} className="border-b border-line" />
+                <Tile label="Produk Terjual" value={c.items_sold.toLocaleString("id-ID")} change={pct(c.items_sold, p.items_sold)} className="border-r border-line" />
                 <Tile label="Produk per Transaksi" value={ipt(c).toLocaleString("id-ID", { maximumFractionDigits: 1 })} change={pct(ipt(c), ipt(p))} />
               </div>
             </div>
-            <p className="mt-2 text-xs text-gray-400">
-              Persentase dibandingkan dengan {data.prev_start === data.prev_end ? fmtTgl(data.prev_start) : `${fmtTgl(data.prev_start)} – ${fmtTgl(data.prev_end)}`}. Pesanan batal tidak dihitung.
-            </p>
 
-            <SalesChart data={data} />
+            <div className="mx-5 border-t border-line pb-6 pt-6 md:mx-7">
+              <SalesChart data={data} />
+              <p className="mt-4 text-xs text-ink-3">
+                Persentase dibandingkan dengan {data.prev_start === data.prev_end ? fmtTgl(data.prev_start) : `${fmtTgl(data.prev_start)} – ${fmtTgl(data.prev_end)}`}. Pesanan batal tidak dihitung.
+              </p>
+            </div>
           </>
         )}
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
 
@@ -161,19 +168,20 @@ function Change({ v }: { v: number | null }) {
   if (v == null || !isFinite(v)) return null;
   const up = v >= 0;
   return (
-    <span className={`ml-1.5 text-xs font-semibold ${up ? "text-green-700" : "text-red-700"}`}>
-      {up ? "▲" : "▼"} {Math.abs(v).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%
+    <span className={`tabular inline-flex items-center gap-0.5 text-[13px] font-bold ${up ? "text-ok" : "text-danger"}`}>
+      {up ? <ArrowUpRight size={14} strokeWidth={2.5} /> : <ArrowDownRight size={14} strokeWidth={2.5} />}
+      {Math.abs(v).toLocaleString("id-ID", { maximumFractionDigits: 2 })}%
     </span>
   );
 }
 function Label({ text, change }: { text: string; change: number | null }) {
-  return <div className="text-sm text-gray-500">{text}<Change v={change} /></div>;
+  return <p className="flex flex-wrap items-center gap-x-2 text-sm text-ink-2">{text}<Change v={change} /></p>;
 }
-function Tile({ label, value, change }: { label: string; value: string; change: number | null }) {
+function Tile({ label, value, change, className = "" }: { label: string; value: string; change: number | null; className?: string }) {
   return (
-    <div className="bg-kopi-50 p-4">
+    <div className={`p-4 md:p-5 ${className}`}>
       <Label text={label} change={change} />
-      <div className="mt-1 text-lg font-bold">{value}</div>
+      <p className="tabular mt-1.5 text-xl font-extrabold tracking-tight">{value}</p>
     </div>
   );
 }
@@ -210,21 +218,21 @@ function SalesChart({ data }: { data: Dash }) {
   const h = hover != null ? s[hover] : null;
 
   return (
-    <div className="mt-6 border-t pt-4">
+    <div>
       <div className="flex flex-wrap items-center gap-4">
-        <h2 className="font-bold">Penjualan <span className="text-sm font-normal text-gray-500">{title}</span></h2>
-        <div className="ml-auto flex items-center gap-4 text-sm text-gray-700">
+        <h2 className="text-lg font-extrabold tracking-tight">Penjualan <span className="text-sm font-normal text-ink-3">{title}</span></h2>
+        <div className="ml-auto flex items-center gap-4 text-xs font-semibold text-ink-2">
           <span className="flex items-center gap-1.5"><svg width="18" height="4"><line x1="0" y1="2" x2="18" y2="2" stroke={PREV_COLOR} strokeWidth="2" strokeDasharray="4 3" /></svg>Periode sebelumnya</span>
           <span className="flex items-center gap-1.5"><svg width="18" height="4"><line x1="0" y1="2" x2="18" y2="2" stroke={CUR_COLOR} strokeWidth="2" /></svg>Periode ini</span>
-          <button onClick={() => setTable(!table)} className="text-kopi-600 underline">{table ? "Lihat grafik" : "Lihat tabel"}</button>
+          <Button variant="secondary" size="sm" onClick={() => setTable(!table)}>{table ? "Lihat grafik" : "Lihat tabel"}</Button>
         </div>
       </div>
 
       {table ? (
         <div className="mt-3 max-h-80 overflow-y-auto">
           <table className="w-full text-sm">
-            <thead className="sticky top-0 bg-white text-left text-gray-500"><tr><th className="py-1">{data.period === "day" ? "Jam" : data.period === "week" ? "Hari" : "Tanggal"}</th><th className="text-right">Periode ini</th><th className="text-right">Sebelumnya</th></tr></thead>
-            <tbody>{s.map((p) => <tr key={p.idx} className="border-t"><td className="py-1">{label(p.idx)}</td><td className="text-right">{rupiah(p.cur)}</td><td className="text-right text-gray-500">{rupiah(p.prev)}</td></tr>)}</tbody>
+            <thead className="sticky top-0 bg-surface text-left text-xs text-ink-3"><tr><th className="py-2">{data.period === "day" ? "Jam" : data.period === "week" ? "Hari" : "Tanggal"}</th><th className="text-right">Periode ini</th><th className="text-right">Sebelumnya</th></tr></thead>
+            <tbody>{s.map((p) => <tr key={p.idx} className="tabular border-t border-line"><td className="py-2">{label(p.idx)}</td><td className="text-right font-semibold">{rupiah(p.cur)}</td><td className="text-right text-ink-3">{rupiah(p.prev)}</td></tr>)}</tbody>
           </table>
         </div>
       ) : (
@@ -242,18 +250,25 @@ function SalesChart({ data }: { data: Dash }) {
           >
             {ticks.map((t) => (
               <g key={t}>
-                <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#eee" />
-                <text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="11" fill="#6b7280">{short(t)}</text>
+                <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#ebe8e3" />
+                <text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="11" fill="#9a948c">{short(t)}</text>
               </g>
             ))}
             {s.map((p, i) => (i % every === 0 || i === s.length - 1) && (
-              <text key={p.idx} x={x(i)} y={H - 8} textAnchor={i === 0 ? "start" : i === s.length - 1 ? "end" : "middle"} fontSize="11" fill="#6b7280">{label(p.idx)}</text>
+              <text key={p.idx} x={x(i)} y={H - 8} textAnchor={i === 0 ? "start" : i === s.length - 1 ? "end" : "middle"} fontSize="11" fill="#9a948c">{label(p.idx)}</text>
             ))}
+            <defs>
+              <linearGradient id="curFill" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor={CUR_COLOR} stopOpacity="0.22" />
+                <stop offset="100%" stopColor={CUR_COLOR} stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            {curCount > 1 && <path d={`${path("cur")} L${x(curCount - 1).toFixed(1)},${y(0)} L${x(0).toFixed(1)},${y(0)} Z`} fill="url(#curFill)" />}
             <path d={path("prev")} fill="none" stroke={PREV_COLOR} strokeWidth="2" strokeDasharray="5 4" strokeLinejoin="round" />
-            <path d={path("cur")} fill="none" stroke={CUR_COLOR} strokeWidth="2" strokeLinejoin="round" />
+            <path d={path("cur")} fill="none" stroke={CUR_COLOR} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
             {hover != null && h && (
               <g>
-                <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="#9ca3af" strokeDasharray="2 3" />
+                <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="#c4bfb8" strokeDasharray="2 3" />
                 <circle cx={x(hover)} cy={y(h.prev)} r="4" fill={PREV_COLOR} stroke="#fff" strokeWidth="2" />
                 {!isFutureIdx(hover) && <circle cx={x(hover)} cy={y(h.cur)} r="5" fill={CUR_COLOR} stroke="#fff" strokeWidth="2" />}
               </g>
@@ -261,12 +276,12 @@ function SalesChart({ data }: { data: Dash }) {
           </svg>
           {hover != null && h && (
             <div
-              className="pointer-events-none absolute top-0 rounded-lg bg-white px-3 py-2 text-xs shadow-lg ring-1 ring-gray-200"
+              className="pointer-events-none absolute top-0 rounded-xl bg-surface px-3 py-2 text-xs shadow-xl ring-1 ring-line"
               style={{ left: `${(x(hover) / W) * 100}%`, transform: x(hover) > W * 0.7 ? "translateX(calc(-100% - 12px))" : "translateX(12px)" }}
             >
               <div className="font-semibold">{data.period === "day" ? "Jam " : data.period === "month" ? "Tanggal " : ""}{label(h.idx)}</div>
               <div className="mt-1 flex justify-between gap-4"><span className="flex items-center gap-1"><i className="inline-block h-0.5 w-3" style={{ background: CUR_COLOR }} />Periode ini</span><b>{isFutureIdx(hover) ? "–" : rupiah(h.cur)}</b></div>
-              <div className="flex justify-between gap-4 text-gray-600"><span className="flex items-center gap-1"><i className="inline-block h-0.5 w-3" style={{ background: PREV_COLOR }} />Sebelumnya</span><span>{rupiah(h.prev)}</span></div>
+              <div className="flex justify-between gap-4 text-ink-3"><span className="flex items-center gap-1"><i className="inline-block h-0.5 w-3" style={{ background: PREV_COLOR }} />Sebelumnya</span><span>{rupiah(h.prev)}</span></div>
             </div>
           )}
         </div>

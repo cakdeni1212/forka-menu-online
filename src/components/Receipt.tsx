@@ -11,7 +11,7 @@ export default function Receipt({ order, outlet }: { order: Order; outlet: Outle
         {outlet?.phone && <div>{outlet.phone}</div>}
       </div>
       <div className="my-1 border-t border-dashed" />
-      <div>No: {order.order_no}{order.tables ? ` · ${tableName(order.tables)}` : ""}</div>
+      <div>No: {order.order_no}{order.tables ? ` · ${tableName(order.tables)}` : order.area ? ` · ${order.area}` : ""}</div>
       <div>{tanggalJam(order.paid_at ?? order.created_at)}</div>
       {order.customer_name && <div>Nama: {order.customer_name}</div>}
       <div className="my-1 border-t border-dashed" />

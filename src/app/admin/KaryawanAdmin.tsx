@@ -1,14 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { UserPlus, Pencil, UserCog, KeyRound, X } from "lucide-react";
 import { supabase, errMsg } from "@/lib/supabase";
 import type { Employee } from "@/lib/types";
+import { Badge, Button, Card, Empty, Field, Switch, inputCls } from "@/components/ui/kit";
+import { toast } from "@/components/ui/feedback";
 
 const empty = { id: "", name: "", jabatan: "", pin: "", is_active: true };
 
 export default function KaryawanAdmin({ outletId }: { outletId: string }) {
   const [list, setList] = useState<Employee[]>([]);
   const [form, setForm] = useState(empty);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     const { data } = await supabase().from("employees").select("id, outlet_id, name, jabatan, is_active, created_at").eq("outlet_id", outletId).order("name");
@@ -18,6 +22,8 @@ export default function KaryawanAdmin({ outletId }: { outletId: string }) {
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (form.pin && form.pin.length < 4) return toast("PIN minimal 4 angka", "error");
+    setBusy(true);
     const { error } = await supabase().rpc("save_employee", {
       p_outlet_id: outletId,
       p_name: form.name,
@@ -26,50 +32,76 @@ export default function KaryawanAdmin({ outletId }: { outletId: string }) {
       p_id: form.id || null,
       p_is_active: form.is_active,
     });
-    if (error) return alert(errMsg(error));
+    setBusy(false);
+    if (error) return toast(errMsg(error), "error");
+    toast(form.id ? "Data karyawan diperbarui" : "Karyawan ditambahkan");
     setForm(empty);
     load();
   }
 
+  const aktif = list.filter((k) => k.is_active).length;
+
   return (
-    <section className="grid gap-4 p-4 lg:grid-cols-[1fr_340px]">
-      <div className="rounded-xl bg-white p-4 shadow-sm">
-        <h2 className="font-bold">Karyawan</h2>
-        <table className="mt-3 w-full text-sm">
-          <thead className="text-left text-gray-500"><tr><th className="py-1">Nama</th><th>Jabatan</th><th>Status</th><th></th></tr></thead>
-          <tbody>
+    <div className="grid gap-5 p-4 md:p-6 lg:grid-cols-[1fr_360px]">
+      <Card padded={false} title="Karyawan" subtitle={`${aktif} aktif dari ${list.length}`}>
+        {list.length === 0 ? (
+          <Empty icon={<UserCog size={22} />} title="Belum ada karyawan" body="Tambah karyawan + PIN supaya bisa absen di tablet outlet." />
+        ) : (
+          <ul className="divide-y divide-line">
             {list.map((k) => (
-              <tr key={k.id} className="border-t">
-                <td className="py-2">{k.name}</td>
-                <td>{k.jabatan ?? "-"}</td>
-                <td>{k.is_active ? <span className="text-green-700">Aktif</span> : <span className="text-gray-400">Nonaktif</span>}</td>
-                <td className="text-right">
-                  <button onClick={() => setForm({ id: k.id, name: k.name, jabatan: k.jabatan ?? "", pin: "", is_active: k.is_active })} className="text-kopi-600 underline">Ubah</button>
-                </td>
-              </tr>
+              <li key={k.id} className={`flex items-center gap-3 px-5 py-3.5 transition hover:bg-canvas ${form.id === k.id ? "bg-primary-soft/60" : ""}`}>
+                <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold ${k.is_active ? "bg-primary-soft text-primary-strong" : "bg-line text-ink-3"}`}>{k.name.slice(0, 1).toUpperCase()}</span>
+                <div className="min-w-0 flex-1">
+                  <p className={`truncate font-semibold ${k.is_active ? "" : "text-ink-3"}`}>{k.name}</p>
+                  <p className="text-xs text-ink-3">{k.jabatan ?? "—"}</p>
+                </div>
+                {k.is_active ? <Badge tone="ok">Aktif</Badge> : <Badge>Nonaktif</Badge>}
+                <button
+                  onClick={() => setForm({ id: k.id, name: k.name, jabatan: k.jabatan ?? "", pin: "", is_active: k.is_active })}
+                  aria-label={`Ubah ${k.name}`}
+                  className="grid h-9 w-9 place-items-center rounded-full text-ink-3 hover:bg-line hover:text-ink"
+                >
+                  <Pencil size={15} />
+                </button>
+              </li>
             ))}
-            {list.length === 0 && <tr><td colSpan={4} className="py-4 text-center text-gray-400">Belum ada karyawan</td></tr>}
-          </tbody>
-        </table>
-      </div>
-      <form onSubmit={save} className="h-fit space-y-2 rounded-xl bg-white p-4 text-sm shadow-sm">
-        <h2 className="font-bold">{form.id ? "Ubah karyawan" : "Tambah karyawan"}</h2>
-        <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nama" className="w-full rounded-lg border px-3 py-2" />
-        <input value={form.jabatan} onChange={(e) => setForm({ ...form, jabatan: e.target.value })} placeholder="Jabatan (Barista, Kitchen, ...)" className="w-full rounded-lg border px-3 py-2" />
-        <input
-          value={form.pin} onChange={(e) => setForm({ ...form, pin: e.target.value.replace(/\D/g, "").slice(0, 6) })}
-          inputMode="numeric" required={!form.id} placeholder={form.id ? "PIN baru (kosongkan kalau tidak diganti)" : "PIN absen 4-6 angka"}
-          className="w-full rounded-lg border px-3 py-2"
-        />
-        {form.id && (
-          <label className="flex items-center gap-2"><input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} /> Aktif</label>
+          </ul>
         )}
-        <div className="flex gap-2">
-          <button className="flex-1 rounded-lg bg-kopi-900 py-2 font-semibold text-white">Simpan</button>
-          {form.id && <button type="button" onClick={() => setForm(empty)} className="rounded-lg px-3 ring-1 ring-gray-300">Batal</button>}
-        </div>
-        <p className="text-xs text-gray-500">PIN disimpan terenkripsi dan tidak bisa dilihat lagi. Kalau lupa, cukup ganti PIN baru.</p>
-      </form>
-    </section>
+      </Card>
+
+      <Card
+        className="h-fit lg:sticky lg:top-[85px]"
+        title={<span className="flex items-center gap-2">{form.id ? <Pencil size={17} className="text-primary" /> : <UserPlus size={17} className="text-primary" />}{form.id ? "Ubah karyawan" : "Tambah karyawan"}</span>}
+        action={form.id ? <button onClick={() => setForm(empty)} aria-label="Batal ubah" className="grid h-8 w-8 place-items-center rounded-full text-ink-3 hover:bg-canvas"><X size={16} /></button> : undefined}
+      >
+        <form onSubmit={save} className="space-y-3">
+          <Field label="Nama">
+            <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nama lengkap" className={inputCls} />
+          </Field>
+          <Field label="Jabatan">
+            <input value={form.jabatan} onChange={(e) => setForm({ ...form, jabatan: e.target.value })} placeholder="Barista, Kitchen, Kasir…" list="jabatan-list" className={inputCls} />
+            <datalist id="jabatan-list">{["Barista", "Kasir", "Kitchen", "Waiter", "Supervisor"].map((j) => <option key={j} value={j} />)}</datalist>
+          </Field>
+          <Field label={form.id ? "PIN baru" : "PIN absen"} hint={form.id ? "Kosongkan kalau tidak diganti." : "4–6 angka, unik per outlet."}>
+            <div className="relative">
+              <KeyRound size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3" />
+              <input
+                value={form.pin} onChange={(e) => setForm({ ...form, pin: e.target.value.replace(/\D/g, "").slice(0, 6) })}
+                inputMode="numeric" required={!form.id} placeholder="••••"
+                className={`${inputCls} tabular pl-10 tracking-[0.3em]`}
+              />
+            </div>
+          </Field>
+          {form.id && (
+            <div className="flex items-center justify-between rounded-xl bg-canvas p-3.5">
+              <span className="text-sm font-bold">Aktif</span>
+              <Switch checked={form.is_active} onChange={(v) => setForm({ ...form, is_active: v })} label="Aktif" />
+            </div>
+          )}
+          <Button type="submit" disabled={busy} className="w-full">{busy ? "Menyimpan…" : "Simpan"}</Button>
+          <p className="text-xs leading-relaxed text-ink-3">PIN disimpan terenkripsi dan tidak bisa dilihat lagi. Kalau lupa, cukup ganti PIN baru.</p>
+        </form>
+      </Card>
+    </div>
   );
 }
