@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Camera, Delete, Loader2, LogIn, LogOut, X, Check, CameraOff } from "lucide-react";
 import { supabase, errMsg } from "@/lib/supabase";
 import { useStaff } from "@/lib/useStaff";
 import StaffGate from "@/components/StaffGate";
@@ -9,7 +10,7 @@ import StaffGate from "@/components/StaffGate";
 export default function AbsenPage() {
   const s = useStaff();
   return (
-    <StaffGate s={s} title="Login Tablet Absen">
+    <StaffGate s={s} title="Login tablet absen">
       <Absen outletId={s.outletId!} outletName={s.outlets.find((o) => o.id === s.outletId)?.name ?? ""} />
     </StaffGate>
   );
@@ -17,14 +18,18 @@ export default function AbsenPage() {
 
 type Step = { kind: "pin" } | { kind: "selfie"; name: string; nextType: "in" | "out" } | { kind: "done"; name: string; type: "in" | "out"; at: string };
 
+const DONE_MS = 5000;
+
 function Absen({ outletId, outletName }: { outletId: string; outletName: string }) {
   const [step, setStep] = useState<Step>({ kind: "pin" });
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [now, setNow] = useState(new Date());
+  const [shake, setShake] = useState(0);
+  const [now, setNow] = useState<Date | null>(null);
 
   useEffect(() => {
+    setNow(new Date());
     const t = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
@@ -32,29 +37,42 @@ function Absen({ outletId, outletName }: { outletId: string; outletName: string 
   // Kembali ke layar PIN otomatis setelah selesai
   useEffect(() => {
     if (step.kind !== "done") return;
-    const t = setTimeout(() => setStep({ kind: "pin" }), 5000);
+    const t = setTimeout(() => setStep({ kind: "pin" }), DONE_MS);
     return () => clearTimeout(t);
   }, [step]);
 
-  async function checkPin(p: string) {
+  const checkPin = useCallback(async (p: string) => {
+    if (p.length < 4) return;
     setBusy(true);
     setError("");
     const { data, error } = await supabase().rpc("attendance_check_pin", { p_outlet_id: outletId, p_pin: p });
     setBusy(false);
     if (error) {
       setError(errMsg(error));
+      setShake((n) => n + 1);
       setPin("");
       return;
     }
     setStep({ kind: "selfie", name: data.name, nextType: data.next_type });
-  }
+  }, [outletId]);
 
-  function press(d: string) {
+  const press = useCallback((d: string) => {
     if (busy) return;
-    const p = (pin + d).slice(0, 6);
-    setPin(p);
+    setPin((p) => (p + d).slice(0, 6));
     setError("");
-  }
+  }, [busy]);
+
+  // Keyboard fisik di layar PIN
+  useEffect(() => {
+    if (step.kind !== "pin") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (/^\d$/.test(e.key)) press(e.key);
+      else if (e.key === "Backspace") setPin((p) => p.slice(0, -1));
+      else if (e.key === "Enter") checkPin(pin);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [step.kind, press, checkPin, pin]);
 
   async function submitSelfie(blob: Blob) {
     setBusy(true);
@@ -80,63 +98,121 @@ function Absen({ outletId, outletName }: { outletId: string; outletName: string 
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center bg-kopi-900 p-6 text-white">
-      <div className="flex w-full max-w-md items-center justify-between text-sm text-kopi-200">
-        <span>{outletName}</span>
-        <Link href="/kasir" className="underline">Ke kasir</Link>
-      </div>
-      <div className="mt-6 text-5xl font-bold tabular-nums">
-        {now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Jakarta" })}
-      </div>
-      <div className="text-kopi-200">{now.toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" })}</div>
+    <main className="mx-auto flex min-h-dvh max-w-5xl flex-col px-5 pb-8 pt-[max(1.25rem,env(safe-area-inset-top))] md:px-8">
+      <header className="flex items-center justify-between">
+        <span className="text-[15px] font-extrabold tracking-tight">forka<span className="text-accent">.</span> <span className="font-semibold text-ink-3">absen</span></span>
+        <Link href="/kasir" className="flex items-center gap-1.5 rounded-full bg-surface px-3.5 py-2 text-sm font-semibold text-ink-2 ring-1 ring-line hover:text-ink">
+          <ArrowLeft size={15} /> Ke kasir
+        </Link>
+      </header>
 
-      {step.kind === "pin" && (
-        <div className="mt-8 w-full max-w-xs">
-          <p className="text-center">Masukkan PIN absen</p>
-          <div className="my-4 flex justify-center gap-3">
-            {Array.from({ length: Math.max(4, pin.length) }).map((_, i) => (
-              <span key={i} className={`h-4 w-4 rounded-full ${i < pin.length ? "bg-white" : "bg-white/20"}`} />
-            ))}
-          </div>
-          {error && <p className="mb-3 rounded-lg bg-red-500/20 p-2 text-center text-sm">{error}</p>}
-          <div className="grid grid-cols-3 gap-3">
-            {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
-              <button key={d} onClick={() => press(d)} className="h-16 rounded-2xl bg-white/10 text-2xl font-semibold active:bg-white/30">{d}</button>
-            ))}
-            <button onClick={() => setPin(pin.slice(0, -1))} className="h-16 rounded-2xl bg-white/5 text-lg">⌫</button>
-            <button onClick={() => press("0")} className="h-16 rounded-2xl bg-white/10 text-2xl font-semibold active:bg-white/30">0</button>
-            <button onClick={() => checkPin(pin)} disabled={pin.length < 4 || busy} className="h-16 rounded-2xl bg-kopi-500 font-semibold disabled:opacity-40">
-              {busy ? "..." : "OK"}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {step.kind === "selfie" && (
-        <Selfie
-          name={step.name}
-          nextType={step.nextType}
-          busy={busy}
-          error={error}
-          onCapture={submitSelfie}
-          onCancel={() => {
-            setPin("");
-            setStep({ kind: "pin" });
-          }}
-        />
-      )}
-
-      {step.kind === "done" && (
-        <div className="mt-10 rounded-2xl bg-white p-8 text-center text-kopi-900">
-          <div className="text-5xl">{step.type === "in" ? "👋" : "🏠"}</div>
-          <p className="mt-3 text-2xl font-bold">{step.type === "in" ? "Selamat bekerja" : "Hati-hati di jalan"}, {step.name}!</p>
-          <p className="mt-1 text-gray-600">
-            Absen {step.type === "in" ? "masuk" : "pulang"} tercatat jam{" "}
-            {new Date(step.at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })}
+      <div className="grid flex-1 items-center gap-8 py-8 md:grid-cols-2 md:gap-12">
+        {/* Jam */}
+        <section className="text-center md:text-left">
+          <p className="text-sm font-semibold text-primary-strong">{outletName}</p>
+          <p className="tabular mt-2 text-6xl font-extrabold tracking-tight md:text-8xl">
+            {now ? now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }) : "--.--"}
+            <span className="ml-1 text-2xl text-ink-3 md:text-4xl">{now ? now.toLocaleTimeString("id-ID", { second: "2-digit", timeZone: "Asia/Jakarta" }).padStart(2, "0") : ""}</span>
           </p>
-        </div>
-      )}
+          <p className="mt-1 text-lg text-ink-2">{now?.toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" })}</p>
+          <div className="mt-6 hidden gap-3 md:flex">
+            <Hint icon={LogIn} tone="ok" text="PIN → selfie → tercatat" />
+            <Hint icon={LogOut} tone="primary" text="Masuk / pulang terdeteksi otomatis" />
+          </div>
+        </section>
+
+        {/* Panel aksi */}
+        <section className="mx-auto w-full max-w-sm">
+          {step.kind === "pin" && (
+            <div className="animate-rise rounded-[1.75rem] bg-surface p-6 shadow-xl shadow-ink/5 ring-1 ring-line">
+              <p className="text-center text-lg font-extrabold tracking-tight">Masukkan PIN absen</p>
+              <div key={shake} className={`my-5 flex justify-center gap-3 ${shake ? "animate-[shake_400ms]" : ""}`}>
+                {Array.from({ length: Math.max(4, pin.length) }).map((_, i) => (
+                  <span key={i} className={`h-4 w-4 rounded-full transition ${i < pin.length ? "scale-110 bg-primary" : "bg-line"}`} />
+                ))}
+              </div>
+              {error && <p className="-mt-1 mb-4 rounded-xl bg-danger-soft px-3 py-2 text-center text-sm font-semibold text-danger">{error}</p>}
+              <div className="grid grid-cols-3 gap-2.5">
+                {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
+                  <Key key={d} onClick={() => press(d)}>{d}</Key>
+                ))}
+                <Key onClick={() => setPin(pin.slice(0, -1))} muted label="Hapus"><Delete size={22} /></Key>
+                <Key onClick={() => press("0")}>0</Key>
+                <button
+                  onClick={() => checkPin(pin)}
+                  disabled={pin.length < 4 || busy}
+                  className="grid h-16 place-items-center rounded-2xl bg-primary text-lg font-extrabold text-white shadow-md shadow-primary/25 transition active:scale-95 disabled:bg-line disabled:text-ink-3 disabled:shadow-none"
+                >
+                  {busy ? <Loader2 size={22} className="animate-spin" /> : "OK"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step.kind === "selfie" && (
+            <Selfie
+              name={step.name}
+              nextType={step.nextType}
+              busy={busy}
+              error={error}
+              onCapture={submitSelfie}
+              onCancel={() => {
+                setPin("");
+                setError("");
+                setStep({ kind: "pin" });
+              }}
+            />
+          )}
+
+          {step.kind === "done" && (
+            <div className="animate-rise overflow-hidden rounded-[1.75rem] bg-surface text-center shadow-xl shadow-ink/5 ring-1 ring-line">
+              <div className="p-8">
+                <span className={`mx-auto grid h-20 w-20 animate-pop place-items-center rounded-full text-white shadow-lg ${step.type === "in" ? "bg-ok shadow-ok/30" : "bg-primary shadow-primary/30"}`}>
+                  <Check size={40} strokeWidth={3} />
+                </span>
+                <p className="mt-5 text-2xl font-extrabold tracking-tight">
+                  {step.type === "in" ? "Selamat bekerja" : "Hati-hati di jalan"}, {step.name}!
+                </p>
+                <p className="mt-1.5 text-ink-2">
+                  Absen <b>{step.type === "in" ? "masuk" : "pulang"}</b> tercatat jam{" "}
+                  <b className="tabular">{new Date(step.at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })}</b>
+                </p>
+              </div>
+              <button onClick={() => setStep({ kind: "pin" })} className="block w-full border-t border-line py-3.5 text-sm font-bold text-ink-2 hover:bg-canvas">Selesai</button>
+              <div className="h-1 bg-line">
+                <div className={`h-full origin-left animate-[countdown_5s_linear_forwards] ${step.type === "in" ? "bg-ok" : "bg-primary"}`} />
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <style>{`
+        @keyframes shake { 0%,100% { transform: translateX(0) } 20%,60% { transform: translateX(-8px) } 40%,80% { transform: translateX(8px) } }
+        @keyframes countdown { from { transform: scaleX(1) } to { transform: scaleX(0) } }
+      `}</style>
     </main>
+  );
+}
+
+function Key({ children, onClick, muted, label }: { children: React.ReactNode; onClick: () => void; muted?: boolean; label?: string }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={label}
+      className={`grid h-16 place-items-center rounded-2xl text-2xl font-bold transition active:scale-95 ${muted ? "text-ink-3 hover:bg-canvas" : "bg-canvas ring-1 ring-line hover:bg-line/50"}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Hint({ icon: Icon, tone, text }: { icon: typeof LogIn; tone: "ok" | "primary"; text: string }) {
+  return (
+    <span className="flex items-center gap-2 rounded-2xl bg-surface px-3.5 py-2.5 text-sm text-ink-2 ring-1 ring-line">
+      <span className={`grid h-7 w-7 place-items-center rounded-full ${tone === "ok" ? "bg-ok-soft text-ok" : "bg-primary-soft text-primary-strong"}`}><Icon size={14} /></span>
+      {text}
+    </span>
   );
 }
 
@@ -145,6 +221,7 @@ function Selfie({ name, nextType, busy, error, onCapture, onCancel }: {
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [camError, setCamError] = useState("");
+  const [flash, setFlash] = useState(false);
 
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -162,12 +239,14 @@ function Selfie({ name, nextType, busy, error, onCapture, onCancel }: {
   function capture() {
     const v = videoRef.current;
     if (!v || !v.videoWidth) return;
+    setFlash(true);
+    setTimeout(() => setFlash(false), 250);
     const c = document.createElement("canvas");
     c.width = v.videoWidth;
     c.height = v.videoHeight;
     const ctx = c.getContext("2d")!;
     ctx.drawImage(v, 0, 0);
-    // cap waktu di foto
+    // cap nama + waktu di foto
     ctx.fillStyle = "rgba(0,0,0,.5)";
     ctx.fillRect(0, c.height - 28, c.width, 28);
     ctx.fillStyle = "#fff";
@@ -176,23 +255,46 @@ function Selfie({ name, nextType, busy, error, onCapture, onCancel }: {
     c.toBlob((b) => b && onCapture(b), "image/jpeg", 0.75);
   }
 
+  const masuk = nextType === "in";
   return (
-    <div className="mt-6 w-full max-w-sm text-center">
-      <p className="text-lg">
-        Halo <b>{name}</b>, absen <b>{nextType === "in" ? "MASUK" : "PULANG"}</b>
-      </p>
-      <div className="mt-3 overflow-hidden rounded-2xl bg-black">
+    <div className="animate-rise overflow-hidden rounded-[1.75rem] bg-surface shadow-xl shadow-ink/5 ring-1 ring-line">
+      <div className="flex items-center justify-between px-5 pb-3 pt-5">
+        <div>
+          <p className="text-sm text-ink-3">Halo,</p>
+          <p className="text-xl font-extrabold tracking-tight">{name}</p>
+        </div>
+        <span className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-extrabold ${masuk ? "bg-ok-soft text-ok" : "bg-primary-soft text-primary-strong"}`}>
+          {masuk ? <LogIn size={15} /> : <LogOut size={15} />}
+          Absen {masuk ? "MASUK" : "PULANG"}
+        </span>
+      </div>
+      <div className="relative mx-5 overflow-hidden rounded-2xl bg-ink">
         {camError ? (
-          <p className="p-10 text-sm">{camError}</p>
+          <div className="grid aspect-[4/3] place-items-center p-6 text-center text-sm text-white/80">
+            <div><CameraOff size={32} className="mx-auto mb-2 text-white/50" />{camError}</div>
+          </div>
         ) : (
-          <video ref={videoRef} autoPlay playsInline muted className="aspect-[4/3] w-full -scale-x-100 object-cover" />
+          <>
+            <video ref={videoRef} autoPlay playsInline muted className="aspect-[4/3] w-full -scale-x-100 object-cover" />
+            {/* bingkai wajah */}
+            <div className="pointer-events-none absolute inset-0 grid place-items-center">
+              <div className="h-[70%] w-[48%] rounded-[50%] border-2 border-dashed border-white/60" />
+            </div>
+            <p className="absolute inset-x-0 bottom-2 text-center text-xs font-semibold text-white/80">Posisikan wajah di dalam bingkai</p>
+            {flash && <div className="absolute inset-0 animate-fade-in bg-white" />}
+          </>
         )}
       </div>
-      {error && <p className="mt-3 rounded-lg bg-red-500/20 p-2 text-sm">{error}</p>}
-      <div className="mt-4 flex gap-3">
-        <button onClick={onCancel} className="flex-1 rounded-xl bg-white/10 py-3">Batal</button>
-        <button onClick={capture} disabled={busy || !!camError} className="flex-[2] rounded-xl bg-kopi-500 py-3 font-semibold disabled:opacity-40">
-          {busy ? "Menyimpan..." : "📸 Ambil selfie"}
+      {error && <p className="mx-5 mt-3 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
+      <div className="flex gap-2 p-5">
+        <button onClick={onCancel} className="flex items-center justify-center gap-1.5 rounded-2xl px-4 py-3.5 font-bold text-ink-2 ring-1 ring-line hover:bg-canvas"><X size={18} />Batal</button>
+        <button
+          onClick={capture}
+          disabled={busy || !!camError}
+          className={`flex flex-1 items-center justify-center gap-2 rounded-2xl py-3.5 font-extrabold text-white shadow-md transition active:scale-[0.98] disabled:opacity-50 ${masuk ? "bg-ok shadow-ok/25" : "bg-primary shadow-primary/25"}`}
+        >
+          {busy ? <Loader2 size={20} className="animate-spin" /> : <Camera size={20} />}
+          {busy ? "Menyimpan…" : "Ambil selfie"}
         </button>
       </div>
     </div>
