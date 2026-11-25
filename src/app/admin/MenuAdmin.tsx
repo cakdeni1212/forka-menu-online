@@ -8,6 +8,7 @@ import type { Category, Product } from "@/lib/types";
 import { ProductImage } from "@/components/ProductImage";
 import { Button, Field, Switch, Empty, inputCls } from "@/components/ui/kit";
 import { toast, confirmDialog } from "@/components/ui/feedback";
+import { compressImage } from "@/lib/image";
 
 type Form = { id: string; name: string; description: string; price: string; category_id: string; image_url: string; is_available: boolean };
 const emptyForm: Form = { id: "", name: "", description: "", price: "", category_id: "", image_url: "", is_available: true };
@@ -161,7 +162,7 @@ function ProductEditor({ outletId, initial, categories, nextSort, onClose, onSav
     if (!file.type.startsWith("image/")) return toast("File harus gambar (JPG/PNG/WebP)", "error");
     setUploading(true);
     try {
-      const blob = await compress(file);
+      const blob = await compressImage(file);
       const path = `${outletId}/${crypto.randomUUID()}.jpg`;
       const sb = supabase();
       const { error } = await sb.storage.from("produk").upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000" });
@@ -366,17 +367,6 @@ function CategoryManager({ outletId, categories, products, onClose, onChanged }:
       </div>
     </div>
   );
-}
-
-/** Perkecil foto di browser (maks 1000px, JPEG 82%) supaya cepat di HP customer. */
-async function compress(file: File): Promise<Blob> {
-  const img = await createImageBitmap(file);
-  const scale = Math.min(1, 1000 / Math.max(img.width, img.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(img.width * scale);
-  canvas.height = Math.round(img.height * scale);
-  canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Gagal memproses foto"))), "image/jpeg", 0.82));
 }
 
 function removeStoredPhoto(url: string) {

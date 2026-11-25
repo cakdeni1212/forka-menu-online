@@ -1,21 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import { LayoutDashboard, UtensilsCrossed, QrCode, Users, UserCog, Fingerprint } from "lucide-react";
+import { LayoutDashboard, Wallet, UtensilsCrossed, QrCode, Users, UserCog, Fingerprint } from "lucide-react";
 import { useStaff } from "@/lib/useStaff";
 import StaffGate from "@/components/StaffGate";
 import { StaffShell, type NavItem } from "@/components/staff/StaffShell";
 import DashboardAdmin from "./DashboardAdmin";
 import MenuAdmin from "./MenuAdmin";
+import PengeluaranAdmin from "./PengeluaranAdmin";
 import MejaAdmin from "./MejaAdmin";
 import MemberAdmin from "./MemberAdmin";
 import KaryawanAdmin from "./KaryawanAdmin";
 import AbsenAdmin from "./AbsenAdmin";
 
-type AdminTab = "dashboard" | "menu" | "meja" | "member" | "karyawan" | "absen";
+type AdminTab = "dashboard" | "pengeluaran" | "menu" | "meja" | "member" | "karyawan" | "absen";
 
 const NAV: NavItem<AdminTab>[] = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { key: "pengeluaran", label: "Pengeluaran", icon: Wallet },
   { key: "menu", label: "Menu", icon: UtensilsCrossed },
   { key: "meja", label: "Meja & QR", icon: QrCode },
   { key: "member", label: "Member", icon: Users },
@@ -23,7 +25,7 @@ const NAV: NavItem<AdminTab>[] = [
   { key: "absen", label: "Absen", icon: Fingerprint },
 ];
 const TITLE: Record<AdminTab, string> = {
-  dashboard: "Dashboard", menu: "Kelola menu", meja: "Meja & QR", member: "Member & poin", karyawan: "Karyawan", absen: "Rekap absen",
+  dashboard: "Dashboard", pengeluaran: "Pengeluaran", menu: "Kelola menu", meja: "Meja & QR", member: "Member & poin", karyawan: "Karyawan", absen: "Rekap absen",
 };
 
 export default function AdminPage() {
@@ -63,7 +65,8 @@ function Admin({ s }: { s: ReturnType<typeof useStaff> }) {
       onSignOut={s.signOut}
     >
       <div key={tab} className="animate-fade-in">
-        {tab === "dashboard" && <DashboardAdmin outletId={outletId} outlets={s.outlets} isOwner={isOwner} />}
+        {tab === "dashboard" && <DashboardAdmin outletId={outletId} outlets={s.outlets} isOwner={isOwner} onOpenExpenses={() => setTab("pengeluaran")} />}
+        {tab === "pengeluaran" && <PengeluaranAdmin outletId={outletId} />}
         {tab === "menu" && <MenuAdmin outletId={outletId} />}
         {tab === "meja" && <MejaAdmin outletId={outletId} outletSlug={outlet?.slug ?? ""} initialAreas={outlet?.seating_areas ?? []} />}
         {tab === "member" && <MemberAdmin isOwner={isOwner} />}

@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase, errMsg } from "@/lib/supabase";
 import { rupiah } from "@/lib/format";
-import { ChevronLeft, ChevronRight, CalendarDays, Loader2, ArrowUpRight, ArrowDownRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, CalendarDays, Loader2, ArrowUpRight, ArrowDownRight, Minus, Equal, Plus } from "lucide-react";
 import { Button, Segmented } from "@/components/ui/kit";
+import { fetchExpenses, sumCost } from "@/lib/expenses";
 import type { Outlet } from "@/lib/types";
 
 type Period = "day" | "week" | "month";
@@ -44,8 +45,8 @@ function short(n: number): string {
   return String(n);
 }
 
-export default function DashboardAdmin({ outletId, outlets, isOwner, initialPeriod = "day" }: {
-  outletId: string; outlets: Outlet[]; isOwner: boolean; initialPeriod?: Period;
+export default function DashboardAdmin({ outletId, outlets, isOwner, initialPeriod = "day", onOpenExpenses }: {
+  outletId: string; outlets: Outlet[]; isOwner: boolean; initialPeriod?: Period; onOpenExpenses?: () => void;
 }) {
   const [period, setPeriod] = useState<Period>(initialPeriod);
   const [date, setDate] = useState(todayWIB());
@@ -72,6 +73,22 @@ export default function DashboardAdmin({ outletId, outlets, isOwner, initialPeri
     const t = setInterval(load, 60_000); // segarkan tiap menit
     return () => clearInterval(t);
   }, [load]);
+
+  // Pengeluaran di periode yang sama + periode pembanding + akumulasi bulan berjalan
+  const [exp, setExp] = useState<{ cur: number; prev: number; mtd: number } | null>(null);
+  const expKey = data ? `${scope}|${outletId}|${data.start}|${data.end}|${data.prev_start}|${data.prev_end}` : "";
+  useEffect(() => {
+    if (!data) return;
+    const oid = scope === "all" ? null : outletId;
+    const month0 = data.start.slice(0, 8) + "01";
+    const mtdEnd = data.end < todayWIB() ? data.end : todayWIB();
+    Promise.all([
+      fetchExpenses(oid, data.start, data.end),
+      fetchExpenses(oid, data.prev_start, data.prev_end),
+      fetchExpenses(oid, month0, mtdEnd),
+    ]).then(([a, b, m]) => setExp({ cur: sumCost(a), prev: sumCost(b), mtd: sumCost(m) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expKey]);
 
   const isFuture = !!data && data.end >= todayWIB(); // tidak bisa maju ke periode yang belum terjadi
   const c = data?.current;
@@ -151,6 +168,8 @@ export default function DashboardAdmin({ outletId, outlets, isOwner, initialPeri
               </div>
             </div>
 
+            {exp && <LabaStrip paid={c.paid_sales} prevPaid={p.paid_sales} exp={exp} mtdSales={data.month_to_date} onOpenExpenses={onOpenExpenses} />}
+
             <div className="mx-5 border-t border-line pb-6 pt-6 md:mx-7">
               <SalesChart data={data} />
               <p className="mt-4 text-xs text-ink-3">
@@ -182,6 +201,54 @@ function Tile({ label, value, change, className = "" }: { label: string; value: 
     <div className={`p-4 md:p-5 ${className}`}>
       <Label text={label} change={change} />
       <p className="tabular mt-1.5 text-xl font-extrabold tracking-tight">{value}</p>
+    </div>
+  );
+}
+
+/** Penjualan terbayar − pengeluaran = laba bersih, untuk periode terpilih. */
+function LabaStrip({ paid, prevPaid, exp, mtdSales, onOpenExpenses }: {
+  paid: number; prevPaid: number; exp: { cur: number; prev: number; mtd: number }; mtdSales: number; onOpenExpenses?: () => void;
+}) {
+  const laba = paid - exp.cur;
+  const prevLaba = prevPaid - exp.prev;
+  const margin = paid ? (laba / paid) * 100 : null;
+  const mtdLaba = mtdSales - exp.mtd;
+  return (
+    <div className="mx-5 border-t border-line py-6 md:mx-7">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-lg font-extrabold tracking-tight">Laba bersih</h2>
+        <span className="text-sm text-ink-3">penjualan terbayar dikurangi pengeluaran</span>
+        {onOpenExpenses && <Button variant="secondary" size="sm" onClick={onOpenExpenses} className="ml-auto"><Plus size={14} />Catat pengeluaran</Button>}
+      </div>
+      <div className="mt-4 grid items-stretch gap-2 md:grid-cols-[1fr_auto_1fr_auto_1.2fr]">
+        <div className="rounded-2xl bg-canvas p-4 ring-1 ring-line">
+          <Label text="Penjualan terbayar" change={pct(paid, prevPaid)} />
+          <p className="tabular mt-1 text-xl font-extrabold tracking-tight">{rupiah(paid)}</p>
+        </div>
+        <span className="hidden place-items-center text-ink-3 md:grid"><Minus size={20} /></span>
+        <div className="rounded-2xl bg-canvas p-4 ring-1 ring-line">
+          <Label text="Pengeluaran" change={null} />
+          <p className="tabular mt-1 text-xl font-extrabold tracking-tight text-danger">{rupiah(exp.cur)}</p>
+          {exp.prev > 0 && <p className="mt-0.5 text-xs text-ink-3">Periode lalu {rupiah(exp.prev)}</p>}
+        </div>
+        <span className="hidden place-items-center text-ink-3 md:grid"><Equal size={20} /></span>
+        <div className={`rounded-2xl p-4 text-white ${laba < 0 ? "bg-danger" : "bg-primary"}`}>
+          <p className="flex flex-wrap items-center gap-x-2 text-sm text-white/80">
+            Laba bersih
+            {pct(laba, prevLaba) != null && prevLaba > 0 && (
+              <span className="tabular inline-flex items-center gap-0.5 rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-bold">
+                {laba >= prevLaba ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
+                {Math.abs(pct(laba, prevLaba)!).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%
+              </span>
+            )}
+          </p>
+          <p className="tabular mt-1 text-2xl font-extrabold tracking-tight">{rupiah(laba)}</p>
+          {margin != null && <p className="mt-0.5 text-xs text-white/80">Margin {margin.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%</p>}
+        </div>
+      </div>
+      <p className="mt-3 text-sm text-ink-2">
+        Bulan ini sampai sekarang: penjualan <b className="tabular text-ink">{rupiah(mtdSales)}</b> − pengeluaran <b className="tabular text-danger">{rupiah(exp.mtd)}</b> = laba <b className={`tabular ${mtdLaba < 0 ? "text-danger" : "text-primary-strong"}`}>{rupiah(mtdLaba)}</b>
+      </p>
     </div>
   );
 }
