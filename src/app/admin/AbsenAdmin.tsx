@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Download, LogIn, LogOut, Camera, AlertTriangle, Clock3, CalendarDays, X } from "lucide-react";
+import { Download, LogIn, LogOut, Camera, AlertTriangle, Clock3, CalendarDays, X, AlarmClock, UserX } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { tanggalJam } from "@/lib/format";
+import { tanggalJam, rupiah } from "@/lib/format";
+import { buildDays, hhmm as jamShift, loadPayrollData, wibTime, type DayRecord, type PayEmployee } from "@/lib/payroll";
 import type { Attendance } from "@/lib/types";
 import { Badge, Button, Card, Empty, th, td } from "@/components/ui/kit";
 
@@ -20,6 +21,9 @@ export default function AbsenAdmin({ outletId }: { outletId: string }) {
   const [recap, setRecap] = useState<Recap[]>([]);
   const [log, setLog] = useState<Attendance[]>([]);
   const [photo, setPhoto] = useState<string | null>(null);
+  const [days, setDays] = useState<DayRecord[]>([]);
+  const [emps, setEmps] = useState<PayEmployee[]>([]);
+  const [hasShift, setHasShift] = useState(true);
 
   const load = useCallback(async () => {
     const sb = supabase();
@@ -31,6 +35,10 @@ export default function AbsenAdmin({ outletId }: { outletId: string }) {
     ]);
     setRecap((r.data as Recap[]) ?? []);
     setLog((l.data as Attendance[]) ?? []);
+    const d = await loadPayrollData(outletId, from, to);
+    setEmps(d.employees);
+    setHasShift(d.shifts.some((x) => x.is_active));
+    setDays(buildDays({ ...d, from, to, today: todayWIB() }));
   }, [outletId, from, to]);
   useEffect(() => { load(); }, [load]);
 
@@ -76,6 +84,8 @@ export default function AbsenAdmin({ outletId }: { outletId: string }) {
           <p className={`tabular mt-1 text-3xl font-extrabold tracking-tight ${open ? "text-warn" : ""}`}>{open}</p>
         </div>
       </div>
+
+      <TelatReport days={days} emps={emps} hasShift={hasShift} from={from} to={to} />
 
       <Card padded={false} title="Rekap jam kerja">
         {recap.length === 0 ? (
@@ -134,5 +144,89 @@ export default function AbsenAdmin({ outletId }: { outletId: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Laporan keterlambatan: ringkasan per karyawan + rincian kejadian. Denda hanya informasi. */
+function TelatReport({ days, emps, hasShift, from, to }: { days: DayRecord[]; emps: PayEmployee[]; hasShift: boolean; from: string; to: string }) {
+  const [only, setOnly] = useState<string | null>(null);
+  const late = days.filter((d) => d.late_fine > 0 && (!only || d.employee_id === only)).sort((a, b) => b.date.localeCompare(a.date));
+  const absent = days.filter((d) => d.status === "tidak_masuk" && (!only || d.employee_id === only));
+  const name = (id: string) => emps.find((e) => e.id === id)?.name ?? "—";
+  const per = emps
+    .map((e) => {
+      const l = days.filter((d) => d.employee_id === e.id && d.late_fine > 0);
+      return { id: e.id, name: e.name, count: l.length, minutes: l.reduce((s, d) => s + d.late_min, 0), fine: l.reduce((s, d) => s + d.late_fine, 0), absent: days.filter((d) => d.employee_id === e.id && d.status === "tidak_masuk").length };
+    })
+    .filter((x) => x.count || x.absent)
+    .sort((a, b) => b.fine - a.fine);
+
+  function exportCsv() {
+    const rows = [["Tanggal", "Karyawan", "Shift", "Jadwal masuk", "Absen masuk", "Telat (menit)", "Denda"],
+      ...late.map((d) => [d.date, name(d.employee_id), d.shift?.name ?? "", d.shift ? jamShift(d.shift.start_time) : "", d.in_at ? wibTime(d.in_at) : "", d.late_min, d.late_fine])];
+    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = `keterlambatan-${from}-sd-${to}.csv`;
+    a.click();
+  }
+
+  return (
+    <Card
+      padded={false}
+      title={<span className="flex items-center gap-2"><AlarmClock size={17} className="text-warn" />Keterlambatan</span>}
+      subtitle="Dihitung dari jam absen masuk vs jam mulai shift. Denda hanya catatan, tidak memotong gaji otomatis."
+      action={late.length > 0 ? <Button variant="secondary" size="sm" onClick={exportCsv}><Download size={14} />CSV</Button> : undefined}
+    >
+      {!hasShift ? (
+        <Empty icon={<AlarmClock size={22} />} title="Shift belum diatur" body="Atur shift & jadwal di menu Jadwal supaya keterlambatan bisa dihitung." />
+      ) : per.length === 0 ? (
+        <Empty icon={<AlarmClock size={22} />} title="Gak ada yang telat 🎉" body="Belum ada keterlambatan atau ketidakhadiran di periode ini." />
+      ) : (
+        <div className="grid lg:grid-cols-[320px_1fr]">
+          <ul className="divide-y divide-line border-line lg:border-r">
+            {per.map((p) => (
+              <li key={p.id}>
+                <button onClick={() => setOnly(only === p.id ? null : p.id)} className={`flex w-full items-center gap-3 px-5 py-3 text-left transition hover:bg-canvas ${only === p.id ? "bg-warn-soft/50" : ""}`}>
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-warn-soft text-sm font-bold text-warn">{p.name.slice(0, 1).toUpperCase()}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{p.name}</span>
+                    <span className="text-xs text-ink-3">{p.count}× telat · {p.minutes} mnt{p.absent ? ` · ${p.absent}× tidak masuk` : ""}</span>
+                  </span>
+                  <span className="tabular text-sm font-extrabold text-warn">{rupiah(p.fine)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="border-b border-line"><tr><th className={th}>Tanggal</th><th className={th}>Karyawan</th><th className={th}>Shift</th><th className={`${th} text-center`}>Jadwal</th><th className={`${th} text-center`}>Masuk</th><th className={`${th} text-right`}>Telat</th><th className={`${th} text-right`}>Denda</th></tr></thead>
+              <tbody className="divide-y divide-line">
+                {late.map((d) => (
+                  <tr key={d.employee_id + d.date} className="hover:bg-canvas">
+                    <td className={`${td} tabular whitespace-nowrap`}>{new Date(d.date + "T00:00:00Z").toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })}</td>
+                    <td className={`${td} font-semibold`}>{name(d.employee_id)}</td>
+                    <td className={td}>{d.shift?.name}</td>
+                    <td className={`${td} tabular text-center text-ink-2`}>{d.shift ? jamShift(d.shift.start_time) : "—"}</td>
+                    <td className={`${td} tabular text-center font-bold text-warn`}>{d.in_at ? wibTime(d.in_at) : "—"}</td>
+                    <td className={`${td} tabular text-right`}>{d.late_min} mnt</td>
+                    <td className={`${td} tabular text-right font-bold`}>{rupiah(d.late_fine)}</td>
+                  </tr>
+                ))}
+                {absent.map((d) => (
+                  <tr key={"a" + d.employee_id + d.date} className="bg-danger-soft/30">
+                    <td className={`${td} tabular whitespace-nowrap`}>{new Date(d.date + "T00:00:00Z").toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })}</td>
+                    <td className={`${td} font-semibold`}>{name(d.employee_id)}</td>
+                    <td className={td}>{d.shift?.name}</td>
+                    <td className={`${td} tabular text-center text-ink-2`}>{d.shift ? jamShift(d.shift.start_time) : "—"}</td>
+                    <td colSpan={3} className={`${td} text-right`}><Badge tone="danger"><UserX size={12} />Tidak masuk</Badge></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }

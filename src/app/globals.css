@@ -65,6 +65,11 @@ body {
 }
 
 @media print {
+  .slip-print, .slip-print * { visibility: visible; }
+  .slip-print { position: absolute; left: 0; top: 0; width: 100%; max-width: 420px; }
+}
+
+@media print {
   .qr-sheet, .qr-sheet * { visibility: visible; }
   .qr-sheet { position: absolute; left: 0; top: 0; width: 100%; }
 }
