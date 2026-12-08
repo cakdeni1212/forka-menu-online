@@ -1,18 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { UserPlus, Pencil, UserCog, KeyRound, X } from "lucide-react";
+import { UserPlus, Pencil, UserCog, KeyRound, X, ChevronRight } from "lucide-react";
 import { supabase, errMsg } from "@/lib/supabase";
 import type { Employee } from "@/lib/types";
 import { Badge, Button, Card, Empty, Field, Switch, inputCls } from "@/components/ui/kit";
 import { toast } from "@/components/ui/feedback";
+import KaryawanDetail from "./KaryawanDetail";
 
 const empty = { id: "", name: "", jabatan: "", pin: "", is_active: true };
 
-export default function KaryawanAdmin({ outletId }: { outletId: string }) {
+export default function KaryawanAdmin({ outletId, outletName }: { outletId: string; outletName: string }) {
   const [list, setList] = useState<Employee[]>([]);
   const [form, setForm] = useState(empty);
   const [busy, setBusy] = useState(false);
+  const [detail, setDetail] = useState<Employee | null>(null);
 
   const load = useCallback(async () => {
     const { data } = await supabase().from("employees").select("id, outlet_id, name, jabatan, is_active, created_at").eq("outlet_id", outletId).order("name");
@@ -43,21 +45,22 @@ export default function KaryawanAdmin({ outletId }: { outletId: string }) {
 
   return (
     <div className="grid gap-5 p-4 md:p-6 lg:grid-cols-[1fr_360px]">
-      <Card padded={false} title="Karyawan" subtitle={`${aktif} aktif dari ${list.length}`}>
+      <Card padded={false} title="Karyawan" subtitle={`${aktif} aktif dari ${list.length} · klik nama untuk lihat riwayat gaji`}>
         {list.length === 0 ? (
           <Empty icon={<UserCog size={22} />} title="Belum ada karyawan" body="Tambah karyawan + PIN supaya bisa absen di tablet outlet." />
         ) : (
           <ul className="divide-y divide-line">
             {list.map((k) => (
-              <li key={k.id} className={`flex items-center gap-3 px-5 py-3.5 transition hover:bg-canvas ${form.id === k.id ? "bg-primary-soft/60" : ""}`}>
+              <li key={k.id} onClick={() => setDetail(k)} className={`flex cursor-pointer items-center gap-3 px-5 py-3.5 transition hover:bg-canvas ${form.id === k.id ? "bg-primary-soft/60" : ""}`}>
                 <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold ${k.is_active ? "bg-primary-soft text-primary-strong" : "bg-line text-ink-3"}`}>{k.name.slice(0, 1).toUpperCase()}</span>
                 <div className="min-w-0 flex-1">
                   <p className={`truncate font-semibold ${k.is_active ? "" : "text-ink-3"}`}>{k.name}</p>
                   <p className="text-xs text-ink-3">{k.jabatan ?? "—"}</p>
                 </div>
                 {k.is_active ? <Badge tone="ok">Aktif</Badge> : <Badge>Nonaktif</Badge>}
+                <ChevronRight size={16} className="text-ink-3" />
                 <button
-                  onClick={() => setForm({ id: k.id, name: k.name, jabatan: k.jabatan ?? "", pin: "", is_active: k.is_active })}
+                  onClick={(e) => { e.stopPropagation(); setForm({ id: k.id, name: k.name, jabatan: k.jabatan ?? "", pin: "", is_active: k.is_active }); }}
                   aria-label={`Ubah ${k.name}`}
                   className="grid h-9 w-9 place-items-center rounded-full text-ink-3 hover:bg-line hover:text-ink"
                 >
@@ -102,6 +105,7 @@ export default function KaryawanAdmin({ outletId }: { outletId: string }) {
           <p className="text-xs leading-relaxed text-ink-3">PIN disimpan terenkripsi dan tidak bisa dilihat lagi. Kalau lupa, cukup ganti PIN baru.</p>
         </form>
       </Card>
+      {detail && <KaryawanDetail emp={detail} outletId={outletId} outletName={outletName} onClose={() => setDetail(null)} />}
     </div>
   );
 }

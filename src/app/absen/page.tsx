@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Camera, Delete, Loader2, LogIn, LogOut, X, Check, CameraOff } from "lucide-react";
+import { ArrowLeft, Camera, Delete, Loader2, LogIn, LogOut, X, Check, CameraOff, MapPin, MapPinOff, RotateCw } from "lucide-react";
+import { distanceM, getLocation, type Geo, type GeoFence } from "@/lib/geo";
 import { supabase, errMsg } from "@/lib/supabase";
 import { useStaff } from "@/lib/useStaff";
 import StaffGate from "@/components/StaffGate";
@@ -20,6 +21,8 @@ type Step = { kind: "pin" } | { kind: "selfie"; name: string; nextType: "in" | "
 
 const DONE_MS = 5000;
 
+type GeoState = { status: "off" | "loading" | "ok" | "far" | "error"; g?: Geo; dist?: number; msg?: string };
+
 function Absen({ outletId, outletName }: { outletId: string; outletName: string }) {
   const [step, setStep] = useState<Step>({ kind: "pin" });
   const [pin, setPin] = useState("");
@@ -27,6 +30,27 @@ function Absen({ outletId, outletName }: { outletId: string; outletName: string 
   const [error, setError] = useState("");
   const [shake, setShake] = useState(0);
   const [now, setNow] = useState<Date | null>(null);
+  const [fence, setFence] = useState<GeoFence | null>(null);
+  const [geo, setGeo] = useState<GeoState>({ status: "off" });
+
+  // Aturan radius outlet
+  useEffect(() => {
+    supabase().from("outlets").select("geo_lat, geo_lng, geo_radius_m, geo_enabled").eq("id", outletId).single()
+      .then(({ data }) => setFence(data as GeoFence | null));
+  }, [outletId]);
+
+  const locate = useCallback(async () => {
+    if (!fence?.geo_enabled || fence.geo_lat == null || fence.geo_lng == null) return setGeo({ status: "off" });
+    setGeo({ status: "loading" });
+    try {
+      const g = await getLocation();
+      const dist = distanceM(fence.geo_lat, fence.geo_lng, g.lat, g.lng);
+      const ok = dist <= fence.geo_radius_m + Math.min(g.accuracy, 50);
+      setGeo({ status: ok ? "ok" : "far", g, dist });
+    } catch (e) {
+      setGeo({ status: "error", msg: e instanceof Error ? e.message : "Lokasi tidak terbaca" });
+    }
+  }, [fence]);
 
   useEffect(() => {
     setNow(new Date());
@@ -54,7 +78,8 @@ function Absen({ outletId, outletName }: { outletId: string; outletName: string 
       return;
     }
     setStep({ kind: "selfie", name: data.name, nextType: data.next_type });
-  }, [outletId]);
+    locate();
+  }, [outletId, locate]);
 
   const press = useCallback((d: string) => {
     if (busy) return;
@@ -86,7 +111,10 @@ function Absen({ outletId, outletName }: { outletId: string; outletName: string 
       setError("Gagal upload foto: " + errMsg(up.error));
       return;
     }
-    const { data, error } = await sb.rpc("clock_attendance", { p_outlet_id: outletId, p_pin: pin, p_photo_path: path });
+    const { data, error } = await sb.rpc("clock_attendance", {
+      p_outlet_id: outletId, p_pin: pin, p_photo_path: path,
+      p_lat: geo.g?.lat ?? null, p_lng: geo.g?.lng ?? null, p_accuracy: geo.g?.accuracy ?? null,
+    });
     setBusy(false);
     setPin("");
     if (error) {
@@ -155,6 +183,9 @@ function Absen({ outletId, outletName }: { outletId: string; outletName: string 
               nextType={step.nextType}
               busy={busy}
               error={error}
+              geo={geo}
+              radius={fence?.geo_radius_m ?? 0}
+              onRetryGeo={locate}
               onCapture={submitSelfie}
               onCancel={() => {
                 setPin("");
@@ -216,9 +247,11 @@ function Hint({ icon: Icon, tone, text }: { icon: typeof LogIn; tone: "ok" | "pr
   );
 }
 
-function Selfie({ name, nextType, busy, error, onCapture, onCancel }: {
-  name: string; nextType: "in" | "out"; busy: boolean; error: string; onCapture: (b: Blob) => void; onCancel: () => void;
+function Selfie({ name, nextType, busy, error, geo, radius, onRetryGeo, onCapture, onCancel }: {
+  name: string; nextType: "in" | "out"; busy: boolean; error: string; geo: GeoState; radius: number; onRetryGeo: () => void;
+  onCapture: (b: Blob) => void; onCancel: () => void;
 }) {
+  const geoBlocked = geo.status !== "off" && geo.status !== "ok";
   const videoRef = useRef<HTMLVideoElement>(null);
   const [camError, setCamError] = useState("");
   const [flash, setFlash] = useState(false);
@@ -285,12 +318,28 @@ function Selfie({ name, nextType, busy, error, onCapture, onCancel }: {
           </>
         )}
       </div>
+      {geo.status !== "off" && (
+        <div className={`mx-5 mt-3 flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm ${
+          geo.status === "ok" ? "bg-ok-soft text-ok" : geo.status === "loading" ? "bg-canvas text-ink-2" : "bg-danger-soft text-danger"
+        }`}>
+          {geo.status === "loading" ? <Loader2 size={16} className="shrink-0 animate-spin" /> : geo.status === "ok" ? <MapPin size={16} className="shrink-0" /> : <MapPinOff size={16} className="shrink-0" />}
+          <span className="flex-1 font-semibold">
+            {geo.status === "loading" && "Mengecek lokasi…"}
+            {geo.status === "ok" && `Di area Forka (± ${Math.round(geo.dist!)} m)`}
+            {geo.status === "far" && `Di luar area: ± ${Math.round(geo.dist!)} m dari outlet (maks ${radius} m)`}
+            {geo.status === "error" && geo.msg}
+          </span>
+          {(geo.status === "far" || geo.status === "error") && (
+            <button onClick={onRetryGeo} className="flex items-center gap-1 rounded-lg bg-surface px-2.5 py-1 text-xs font-bold text-ink ring-1 ring-line"><RotateCw size={12} />Cek lagi</button>
+          )}
+        </div>
+      )}
       {error && <p className="mx-5 mt-3 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
       <div className="flex gap-2 p-5">
         <button onClick={onCancel} className="flex items-center justify-center gap-1.5 rounded-2xl px-4 py-3.5 font-bold text-ink-2 ring-1 ring-line hover:bg-canvas"><X size={18} />Batal</button>
         <button
           onClick={capture}
-          disabled={busy || !!camError}
+          disabled={busy || !!camError || geoBlocked}
           className={`flex flex-1 items-center justify-center gap-2 rounded-2xl py-3.5 font-extrabold text-white shadow-md transition active:scale-[0.98] disabled:opacity-50 ${masuk ? "bg-ok shadow-ok/25" : "bg-primary shadow-primary/25"}`}
         >
           {busy ? <Loader2 size={20} className="animate-spin" /> : <Camera size={20} />}

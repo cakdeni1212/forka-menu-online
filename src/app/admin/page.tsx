@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { LayoutDashboard, Wallet, Banknote, CalendarClock, UtensilsCrossed, QrCode, Users, UserCog, Fingerprint } from "lucide-react";
+import { LayoutDashboard, BarChart3, Wallet, Boxes, Banknote, CalendarClock, UtensilsCrossed, QrCode, Users, UserCog, Fingerprint } from "lucide-react";
 import { useStaff } from "@/lib/useStaff";
 import StaffGate from "@/components/StaffGate";
 import { StaffShell, type NavItem } from "@/components/staff/StaffShell";
@@ -9,17 +9,21 @@ import DashboardAdmin from "./DashboardAdmin";
 import MenuAdmin from "./MenuAdmin";
 import PengeluaranAdmin from "./PengeluaranAdmin";
 import GajiAdmin from "./GajiAdmin";
+import StokAdmin from "./StokAdmin";
+import LaporanAdmin from "./LaporanAdmin";
 import JadwalAdmin from "./JadwalAdmin";
 import MejaAdmin from "./MejaAdmin";
 import MemberAdmin from "./MemberAdmin";
 import KaryawanAdmin from "./KaryawanAdmin";
 import AbsenAdmin from "./AbsenAdmin";
 
-type AdminTab = "dashboard" | "pengeluaran" | "gaji" | "jadwal" | "menu" | "meja" | "member" | "karyawan" | "absen";
+type AdminTab = "dashboard" | "laporan" | "pengeluaran" | "stok" | "gaji" | "jadwal" | "menu" | "meja" | "member" | "karyawan" | "absen";
 
 const NAV: NavItem<AdminTab>[] = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { key: "laporan", label: "Laporan", icon: BarChart3 },
   { key: "pengeluaran", label: "Pengeluaran", icon: Wallet },
+  { key: "stok", label: "Stok & HPP", icon: Boxes },
   { key: "gaji", label: "Gaji", icon: Banknote },
   { key: "menu", label: "Menu", icon: UtensilsCrossed },
   { key: "meja", label: "Meja & QR", icon: QrCode },
@@ -29,7 +33,7 @@ const NAV: NavItem<AdminTab>[] = [
   { key: "absen", label: "Absen", icon: Fingerprint },
 ];
 const TITLE: Record<AdminTab, string> = {
-  dashboard: "Dashboard", pengeluaran: "Pengeluaran", gaji: "Penggajian", jadwal: "Jadwal shift", menu: "Kelola menu", meja: "Meja & QR", member: "Member & poin", karyawan: "Karyawan", absen: "Rekap absen",
+  dashboard: "Dashboard", laporan: "Laporan penjualan", pengeluaran: "Pengeluaran", stok: "Stok, resep & HPP", gaji: "Penggajian", jadwal: "Shift, jadwal & lokasi absen", menu: "Kelola menu", meja: "Meja & QR", member: "Member & poin", karyawan: "Karyawan", absen: "Rekap absen",
 };
 
 export default function AdminPage() {
@@ -71,12 +75,14 @@ function Admin({ s }: { s: ReturnType<typeof useStaff> }) {
       <div key={tab} className="animate-fade-in">
         {tab === "dashboard" && <DashboardAdmin outletId={outletId} outlets={s.outlets} isOwner={isOwner} onOpenExpenses={() => setTab("pengeluaran")} />}
         {tab === "pengeluaran" && <PengeluaranAdmin outletId={outletId} />}
+        {tab === "laporan" && <LaporanAdmin outletId={outletId} />}
+        {tab === "stok" && <StokAdmin outletId={outletId} />}
         {tab === "gaji" && <GajiAdmin outletId={outletId} outletName={outlet?.name ?? ""} />}
         {tab === "jadwal" && <JadwalAdmin outletId={outletId} />}
         {tab === "menu" && <MenuAdmin outletId={outletId} />}
         {tab === "meja" && <MejaAdmin outletId={outletId} outletSlug={outlet?.slug ?? ""} initialAreas={outlet?.seating_areas ?? []} />}
         {tab === "member" && <MemberAdmin isOwner={isOwner} />}
-        {tab === "karyawan" && <KaryawanAdmin outletId={outletId} />}
+        {tab === "karyawan" && <KaryawanAdmin outletId={outletId} outletName={outlet?.name ?? ""} />}
         {tab === "absen" && <AbsenAdmin outletId={outletId} />}
       </div>
     </StaffShell>

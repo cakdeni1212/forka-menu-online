@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Search, ShoppingBag, MapPin, QrCode, X, ArrowRight, Loader2, BookOpen } from "lucide-react";
+import { Search, ShoppingCart, MapPin, QrCode, X, ArrowRight, Loader2, BookOpen, Check, UtensilsCrossed, ReceiptText, UserRound } from "lucide-react";
 import { supabase, errMsg } from "@/lib/supabase";
 import { rupiah } from "@/lib/format";
 import { OUTLET_COLS, tableName, type CartLine, type Category, type Outlet, type Product } from "@/lib/types";
@@ -12,19 +12,19 @@ import { Sheet, Stepper } from "@/components/ui/Sheet";
 
 // id & label null = QR umum outlet (bukan meja)
 type TableInfo = { id: string | null; label: string | null; area: string | null; outlet_id: string; outlet_slug: string };
-type Section = { id: string; name: string; items: Product[] };
 
-function sapaan() {
-  const h = Number(new Date().toLocaleString("en-US", { hour: "numeric", hour12: false, timeZone: "Asia/Jakarta" }));
-  if (h < 11) return "Selamat pagi";
-  if (h < 15) return "Selamat siang";
-  if (h < 18) return "Selamat sore";
-  return "Selamat malam";
-}
+type Tab = "pesan" | "keranjang" | "tiket" | "akun";
+const TABS: { key: Tab; label: string; icon: typeof UtensilsCrossed }[] = [
+  { key: "pesan", label: "Pesan", icon: UtensilsCrossed },
+  { key: "keranjang", label: "Keranjang", icon: ShoppingCart },
+  { key: "tiket", label: "Tiket", icon: ReceiptText },
+  { key: "akun", label: "Akun", icon: UserRound },
+];
 
 export default function MenuClient({ outletSlug }: { outletSlug: string }) {
   const router = useRouter();
-  const mejaToken = useSearchParams().get("meja");
+  const params = useSearchParams();
+  const mejaToken = params.get("meja");
 
   const [outlet, setOutlet] = useState<Outlet | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -33,11 +33,16 @@ export default function MenuClient({ outletSlug }: { outletSlug: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const [tab, setTabState] = useState<Tab>((params.get("tab") as Tab) || "pesan");
+  const [cat, setCat] = useState("all");
   const [query, setQuery] = useState("");
-  const [activeCat, setActiveCat] = useState<string>("");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [detail, setDetail] = useState<Product | null>(null);
-  const [showCart, setShowCart] = useState(false);
+
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    window.scrollTo({ top: 0 });
+  };
 
   useEffect(() => {
     (async () => {
@@ -65,15 +70,14 @@ export default function MenuClient({ outletSlug }: { outletSlug: string }) {
     })();
   }, [outletSlug, mejaToken]);
 
-  // Kelompokkan produk per kategori; saat mencari, tampilkan semua yang cocok
-  const sections = useMemo<Section[]>(() => {
+  const catName = (id: string | null) => categories.find((c) => c.id === id)?.name ?? null;
+  const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const match = (p: Product) => !q || p.name.toLowerCase().includes(q) || (p.description ?? "").toLowerCase().includes(q);
-    const out: Section[] = categories.map((c) => ({ id: c.id, name: c.name, items: products.filter((p) => p.category_id === c.id && match(p)) }));
-    const lain = products.filter((p) => !p.category_id && match(p));
-    if (lain.length) out.push({ id: "lain", name: "Lainnya", items: lain });
-    return out.filter((s) => s.items.length > 0);
-  }, [categories, products, query]);
+    const idx = (id: string | null) => { const i = categories.findIndex((c) => c.id === id); return i < 0 ? 999 : i; };
+    return products
+      .filter((p) => (cat === "all" || p.category_id === cat) && (!q || p.name.toLowerCase().includes(q) || (p.description ?? "").toLowerCase().includes(q)))
+      .sort((a, b) => idx(a.category_id) - idx(b.category_id) || a.sort_order - b.sort_order);
+  }, [products, categories, cat, query]);
 
   const qtyOf = (id: string) => cart.find((l) => l.product.id === id)?.qty ?? 0;
   const total = cart.reduce((s, l) => s + l.product.price * l.qty, 0);
@@ -90,149 +94,174 @@ export default function MenuClient({ outletSlug }: { outletSlug: string }) {
     });
   }, []);
 
-  // Tab kategori mengikuti posisi scroll
-  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
-  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const scrollingTo = useRef(false);
-  useEffect(() => {
-    if (!sections.length) return;
-    setActiveCat((a) => (sections.some((s) => s.id === a) ? a : sections[0].id));
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (scrollingTo.current) return;
-        const top = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-        if (top) setActiveCat(top.target.id.replace("sec-", ""));
-      },
-      { rootMargin: "-120px 0px -60% 0px" },
-    );
-    sections.forEach((s) => sectionRefs.current[s.id] && obs.observe(sectionRefs.current[s.id]!));
-    return () => obs.disconnect();
-  }, [sections]);
-  useEffect(() => {
-    tabRefs.current[activeCat]?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-  }, [activeCat]);
-
-  function jumpTo(id: string) {
-    setActiveCat(id);
-    scrollingTo.current = true;
-    const el = sectionRefs.current[id];
-    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 112, behavior: "smooth" });
-    setTimeout(() => (scrollingTo.current = false), 700);
-  }
-
   if (loading) return <MenuSkeleton />;
   if (!outlet) return <p className="p-6 text-danger">{error}</p>;
 
+  const bukuHref = `/menu/${outletSlug}/buku${mejaToken ? `?meja=${encodeURIComponent(mejaToken)}` : ""}`;
+
   return (
-    <main className="mx-auto min-h-dvh max-w-md pb-36">
-      {/* Header */}
-      <header className="px-5 pb-4 pt-[max(1.25rem,env(safe-area-inset-top))]">
-        <div className="flex items-center justify-between">
-          <span className="text-[15px] font-extrabold tracking-tight">forka<span className="text-accent">.</span></span>
+    <main className="mx-auto min-h-dvh max-w-md pb-28">
+      {/* Header outlet */}
+      <header className="flex items-center gap-3.5 px-5 pb-2 pt-[max(1.25rem,env(safe-area-inset-top))]">
+        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-surface shadow-sm ring-1 ring-line">
+          <span className="text-lg font-extrabold tracking-tight">f<span className="text-accent">.</span></span>
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xl font-extrabold leading-tight tracking-tight">{outlet.name}</p>
           {table ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-xs font-semibold text-ink-2 ring-1 ring-line">
-              <MapPin size={13} className="text-accent" />
-              {table.label ? tableName({ label: table.label, area: table.area }) : "Pesan dari HP"}
-            </span>
-          ) : null}
+            <p className="mt-0.5 flex items-center gap-1 text-sm font-semibold text-primary-strong">
+              <MapPin size={13} />{table.label ? tableName({ label: table.label, area: table.area }) : "Pesan dari HP, bayar di kasir"}
+            </p>
+          ) : (
+            <p className="mt-0.5 flex items-center gap-1 text-sm font-semibold text-ink-2"><QrCode size={13} />Scan QR untuk pesan</p>
+          )}
+          {outlet.address && <p className="truncate text-xs text-ink-3">{outlet.address}</p>}
         </div>
-        <p className="mt-6 text-sm text-ink-3">{sapaan()} 👋</p>
-        <h1 className="mt-0.5 text-[28px] font-extrabold leading-tight tracking-tight">Mau ngopi apa<br />hari ini?</h1>
-        <div className="mt-2 flex items-center justify-between gap-3">
-          <p className="text-sm text-ink-2">{outlet.name}</p>
-          <Link
-            href={`/menu/${outletSlug}/buku${mejaToken ? `?meja=${encodeURIComponent(mejaToken)}` : ""}`}
-            className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface px-3.5 py-2 text-xs font-bold text-primary-strong ring-1 ring-line transition hover:ring-primary active:scale-95"
-          >
-            <BookOpen size={14} />Lihat buku menu
-          </Link>
-        </div>
-
-        <label className="mt-5 flex items-center gap-2.5 rounded-2xl bg-surface px-4 py-3 ring-1 ring-line transition focus-within:ring-2 focus-within:ring-primary">
-          <Search size={18} className="text-ink-3" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari latte, matcha, nasi..."
-            className="w-full bg-transparent text-[15px] outline-none placeholder:text-ink-3"
-          />
-          {query && <button aria-label="Hapus pencarian" onClick={() => setQuery("")} className="text-ink-3"><X size={16} /></button>}
-        </label>
-
-        {!canOrder && (
-          <div className="mt-4 flex items-start gap-3 rounded-2xl bg-accent-soft p-3.5 text-sm text-ink-2">
-            <QrCode size={20} className="mt-0.5 shrink-0 text-accent" />
-            <p>{error || "Mau pesan dari HP? Scan QR di meja atau di kasir. Di sini kamu tetap bisa lihat menu."}</p>
-          </div>
-        )}
       </header>
 
-      {/* Tab kategori */}
-      <nav className="sticky top-0 z-20 border-b border-line/70 bg-canvas/90 backdrop-blur-md">
-        <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-5 py-3">
-          {sections.map((s) => (
-            <button
-              key={s.id}
-              ref={(el) => { tabRefs.current[s.id] = el; }}
-              onClick={() => jumpTo(s.id)}
-              className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition ${
-                activeCat === s.id ? "bg-primary text-white" : "text-ink-2 hover:bg-surface"
-              }`}
-            >
-              {s.name}
-              <span className={`ml-1.5 text-xs ${activeCat === s.id ? "text-white/60" : "text-ink-3"}`}>{s.items.length}</span>
-            </button>
-          ))}
+      {tab === "pesan" && (
+        <section className="animate-fade-in">
+          <div className="px-5 pt-4">
+            <PageTitle title="Pesan sekarang" sub="Pilih menu yang kamu mau" />
+            {!canOrder && (
+              <div className="mt-4 flex items-start gap-3 rounded-2xl bg-accent-soft p-3.5 text-sm text-ink-2">
+                <QrCode size={20} className="mt-0.5 shrink-0 text-accent" />
+                <p>{error || "Mau pesan dari HP? Scan QR di meja atau di kasir. Di sini kamu tetap bisa lihat menu."}</p>
+              </div>
+            )}
+          </div>
+
+          {/* Kategori + cari */}
+          <div className="sticky top-0 z-20 bg-canvas/90 pb-2 pt-4 backdrop-blur-md">
+            <div className="no-scrollbar flex gap-2 overflow-x-auto px-5">
+              {[{ id: "all", name: "Semua" }, ...categories].map((c) => {
+                const on = cat === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    onClick={() => setCat(c.id)}
+                    className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-5 py-2.5 text-[15px] font-semibold transition active:scale-95 ${
+                      on ? "bg-primary text-white shadow-md shadow-primary/20" : "bg-surface text-ink ring-1 ring-line"
+                    }`}
+                  >
+                    {on && <Check size={16} strokeWidth={2.5} />}
+                    {c.name}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-3 flex gap-2 px-5">
+              <label className="flex flex-1 items-center gap-2 rounded-xl bg-surface px-3.5 py-2.5 ring-1 ring-line focus-within:ring-2 focus-within:ring-primary">
+                <Search size={16} className="text-ink-3" />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari menu…" className="w-full bg-transparent text-sm outline-none placeholder:text-ink-3" />
+                {query && <button aria-label="Hapus pencarian" onClick={() => setQuery("")} className="text-ink-3"><X size={14} /></button>}
+              </label>
+              <Link href={bukuHref} className="flex shrink-0 items-center gap-1.5 rounded-xl bg-surface px-3.5 text-xs font-bold text-primary-strong ring-1 ring-line hover:ring-primary">
+                <BookOpen size={15} />Buku menu
+              </Link>
+            </div>
+          </div>
+
+          {visible.length === 0 ? (
+            <div className="px-5 py-16 text-center">
+              <p className="text-4xl">🔍</p>
+              <p className="mt-3 font-semibold">Gak ketemu “{query}”</p>
+              <p className="mt-1 text-sm text-ink-3">Coba kata lain, misal “kopi” atau “ayam”.</p>
+            </div>
+          ) : (
+            <ul className="space-y-3 px-5 pt-2">
+              {visible.map((p, i) => (
+                <ProductRow
+                  key={p.id}
+                  p={p}
+                  category={catName(p.category_id)}
+                  qty={qtyOf(p.id)}
+                  canOrder={canOrder}
+                  priority={i < 4}
+                  delay={Math.min(i, 8) * 35}
+                  onOpen={() => setDetail(p)}
+                  onQty={(n) => setLine(p, n)}
+                />
+              ))}
+            </ul>
+          )}
+
+          {/* Ringkas keranjang di atas tab bar */}
+          {canOrder && count > 0 && (
+            <div className="fixed inset-x-0 bottom-[76px] z-30 mx-auto max-w-md px-4">
+              <button
+                onClick={() => setTab("keranjang")}
+                className="flex w-full animate-rise items-center gap-3 rounded-2xl bg-primary px-4 py-3 text-white shadow-[0_12px_32px_-8px_rgba(10,155,149,0.55)] transition active:scale-[0.98]"
+              >
+                <span className="relative grid h-9 w-9 place-items-center rounded-xl bg-white/15">
+                  <ShoppingCart size={18} />
+                  <span key={count} className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 animate-pop place-items-center rounded-full bg-accent px-1 text-[11px] font-bold">{count}</span>
+                </span>
+                <span className="tabular flex-1 text-left font-bold">{rupiah(total)}</span>
+                <span className="flex items-center gap-1 text-sm font-semibold">Lihat keranjang <ArrowRight size={16} /></span>
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === "keranjang" && (
+        <section className="animate-fade-in px-5 pt-4">
+          <PageTitle title="Keranjang" />
+          <CartPanel
+            cart={cart}
+            total={total}
+            tableToken={mejaToken}
+            canOrder={canOrder}
+            areas={table && !table.id ? outlet.seating_areas ?? [] : []}
+            onQty={(p, n) => setLine(p, n)}
+            onNote={(p, note) => setLine(p, qtyOf(p.id), note)}
+            onBrowse={() => setTab("pesan")}
+            onPlaced={(id) => {
+              saveTicket(id);
+              router.push(`/pesanan/${id}`);
+            }}
+          />
+          <Footer phone={outlet.phone} />
+        </section>
+      )}
+
+      {tab === "tiket" && (
+        <section className="animate-fade-in px-5 pt-4">
+          <PageTitle title="Tiket pesanan" />
+          <Tickets onBrowse={() => setTab("pesan")} />
+          <Footer phone={outlet.phone} />
+        </section>
+      )}
+
+      {tab === "akun" && (
+        <section className="animate-fade-in px-5 pt-4">
+          <PageTitle title="Akun member" />
+          <MemberPanel />
+          <Footer phone={outlet.phone} />
+        </section>
+      )}
+
+      {/* Tab bar bawah */}
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-md px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5">
+          {TABS.map((t) => {
+            const on = tab === t.key;
+            const Icon = t.icon;
+            return (
+              <button key={t.key} onClick={() => setTab(t.key)} className={`flex flex-1 flex-col items-center gap-0.5 py-1 text-xs font-bold transition ${on ? "text-primary-strong" : "text-ink-3"}`}>
+                <span className={`relative grid h-8 w-14 place-items-center rounded-full transition ${on ? "bg-primary-soft" : ""}`}>
+                  <Icon size={21} strokeWidth={on ? 2.4 : 2} />
+                  {t.key === "keranjang" && count > 0 && (
+                    <span key={count} className="absolute right-2 top-0 grid h-4 min-w-4 animate-pop place-items-center rounded-full bg-accent px-1 text-[10px] font-bold text-white">{count}</span>
+                  )}
+                </span>
+                {t.label}
+              </button>
+            );
+          })}
         </div>
       </nav>
-
-      {/* Daftar menu */}
-      {sections.length === 0 && (
-        <div className="px-5 py-16 text-center">
-          <p className="text-4xl">🔍</p>
-          <p className="mt-3 font-semibold">Gak ketemu “{query}”</p>
-          <p className="mt-1 text-sm text-ink-3">Coba kata lain, misal “kopi” atau “ayam”.</p>
-        </div>
-      )}
-      {sections.map((s, si) => (
-        <section key={s.id} id={`sec-${s.id}`} ref={(el) => { sectionRefs.current[s.id] = el; }} className="px-5 pt-6">
-          <h2 className="mb-3 text-lg font-bold tracking-tight">{s.name}</h2>
-          <ul className="grid grid-cols-2 gap-3">
-            {s.items.map((p, i) => (
-              <ProductCard
-                key={p.id}
-                p={p}
-                qty={qtyOf(p.id)}
-                canOrder={canOrder}
-                priority={si === 0 && i < 4}
-                delay={si === 0 ? i * 40 : 0}
-                onOpen={() => setDetail(p)}
-                onQty={(n) => setLine(p, n)}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
-
-      {/* Bar keranjang */}
-      {canOrder && count > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <button
-            onClick={() => setShowCart(true)}
-            className="flex w-full animate-rise items-center gap-3 rounded-2xl bg-primary px-4 py-3.5 text-white shadow-[0_12px_32px_-8px_rgba(22,20,18,0.5)] transition active:scale-[0.98]"
-          >
-            <span className="relative grid h-10 w-10 place-items-center rounded-xl bg-white/10">
-              <ShoppingBag size={20} />
-              <span key={count} className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 animate-pop place-items-center rounded-full bg-accent px-1 text-[11px] font-bold">{count}</span>
-            </span>
-            <span className="flex-1 text-left">
-              <span className="block text-xs text-white/60">Total</span>
-              <span className="tabular block font-bold">{rupiah(total)}</span>
-            </span>
-            <span className="flex items-center gap-1 text-sm font-semibold">Lihat pesanan <ArrowRight size={16} /></span>
-          </button>
-        </div>
-      )}
 
       <ProductSheet
         p={detail}
@@ -244,62 +273,207 @@ export default function MenuClient({ outletSlug }: { outletSlug: string }) {
           setDetail(null);
         }}
       />
-
-      <CartSheet
-        open={showCart}
-        onClose={() => setShowCart(false)}
-        cart={cart}
-        total={total}
-        tableToken={mejaToken}
-        areas={table && !table.id ? outlet.seating_areas ?? [] : []}
-        onQty={(p, n) => setLine(p, n)}
-        onNote={(p, note) => setLine(p, qtyOf(p.id), note)}
-        onPlaced={(id) => router.push(`/pesanan/${id}`)}
-      />
     </main>
   );
 }
 
-function ProductCard({ p, qty, canOrder, priority, delay, onOpen, onQty }: {
-  p: Product; qty: number; canOrder: boolean; priority: boolean; delay: number; onOpen: () => void; onQty: (n: number) => void;
+function PageTitle({ title, sub }: { title: string; sub?: string }) {
+  return (
+    <div>
+      <h1 className="text-[28px] font-extrabold leading-tight tracking-tight">{title}</h1>
+      {sub && <p className="mt-0.5 text-[15px] text-ink-3">{sub}</p>}
+      <span className="mt-3 block h-1 w-10 rounded-full bg-primary" />
+    </div>
+  );
+}
+
+function Footer({ phone }: { phone: string | null }) {
+  const wa = phone ? `https://wa.me/${phone.replace(/\D/g, "").replace(/^0/, "62")}` : null;
+  return (
+    <footer className="mt-10 border-t border-line pt-5 text-center text-xs text-ink-3">
+      {wa && <a href={wa} target="_blank" rel="noreferrer" className="font-bold text-ink-2 hover:text-ink">Hubungi kami</a>}
+      <p className="mt-1">© {new Date().getFullYear()} Forka Coffe &amp; Space</p>
+    </footer>
+  );
+}
+
+function ProductRow({ p, category, qty, canOrder, priority, delay, onOpen, onQty }: {
+  p: Product; category: string | null; qty: number; canOrder: boolean; priority: boolean; delay: number; onOpen: () => void; onQty: (n: number) => void;
 }) {
   const soldOut = !p.is_available;
   return (
     <li className="animate-rise" style={{ animationDelay: `${delay}ms` }}>
-      <div className={`group relative flex h-full flex-col overflow-hidden rounded-[var(--radius-card)] bg-surface transition hover:shadow-lg hover:shadow-ink/5 ${qty > 0 ? "ring-2 ring-primary" : "ring-1 ring-line"}`}>
-        <div className="relative">
-          <button onClick={onOpen} className="block w-full" aria-label={`Lihat ${p.name}`}>
-            <ProductImage
-              src={p.image_url}
-              alt={p.name}
-              sizes="(max-width: 448px) 50vw, 220px"
-              priority={priority}
-              className={`aspect-square w-full transition duration-500 group-hover:scale-[1.03] ${soldOut ? "grayscale" : ""}`}
-            />
-          </button>
-          {soldOut && <span className="absolute left-2.5 top-2.5 rounded-full bg-ink/80 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur">Habis</span>}
-          {canOrder && !soldOut && (
-            <div className="absolute bottom-2 right-2">
-              {qty > 0 ? (
-                <div className="rounded-full bg-surface/95 shadow-md backdrop-blur"><Stepper size="sm" value={qty} onChange={onQty} /></div>
-              ) : (
-                <button
-                  onClick={() => onQty(1)}
-                  aria-label={`Tambah ${p.name}`}
-                  className="grid h-9 w-9 place-items-center rounded-full bg-surface text-xl font-semibold text-ink shadow-md transition hover:scale-105 active:scale-90"
-                >
-                  +
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-        <button onClick={onOpen} className="flex-1 px-3 pb-3 pt-2.5 text-left">
-          <p className={`line-clamp-2 text-sm font-semibold leading-snug ${soldOut ? "text-ink-3" : ""}`}>{p.name}</p>
-          <p className="tabular mt-1 text-sm font-bold text-ink-2">{rupiah(p.price)}</p>
+      <div className={`flex gap-3.5 rounded-[var(--radius-card)] bg-surface p-3 transition ${qty > 0 ? "ring-2 ring-primary" : "ring-1 ring-line"}`}>
+        <button onClick={onOpen} className="relative shrink-0" aria-label={`Lihat ${p.name}`}>
+          <ProductImage src={p.image_url} alt={p.name} sizes="96px" priority={priority} className={`h-24 w-24 rounded-2xl ${soldOut ? "grayscale" : ""}`} />
+          {soldOut && <span className="absolute inset-x-1.5 bottom-1.5 rounded-full bg-ink/80 py-0.5 text-center text-[10px] font-bold text-white">Habis</span>}
         </button>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <button onClick={onOpen} className="text-left">
+            <div className="flex items-start justify-between gap-2">
+              <p className={`line-clamp-2 text-[15px] font-extrabold leading-snug tracking-tight ${soldOut ? "text-ink-3" : ""}`}>{p.name}</p>
+              <p className="tabular shrink-0 pt-0.5 text-sm font-bold text-ink-2">{rupiah(p.price)}</p>
+            </div>
+            {category && <span className="mt-1.5 inline-block rounded-full bg-canvas px-2.5 py-0.5 text-xs font-semibold text-ink-3 ring-1 ring-line">{category}</span>}
+            {p.description && <p className="mt-1.5 line-clamp-2 text-sm leading-snug text-ink-3">{p.description}</p>}
+          </button>
+          <div className="mt-auto flex items-center justify-between pt-2">
+            {soldOut ? (
+              <span className="text-xs font-bold text-ink-3">Lagi habis</span>
+            ) : !canOrder ? (
+              <button onClick={onOpen} className="flex items-center gap-1 text-sm font-bold text-primary-strong">Lihat detail <ArrowRight size={15} /></button>
+            ) : qty > 0 ? (
+              <Stepper size="sm" value={qty} onChange={onQty} />
+            ) : (
+              <button onClick={() => onQty(1)} className="flex items-center gap-1 text-sm font-bold text-primary-strong active:scale-95">Tambah ke keranjang <ArrowRight size={15} /></button>
+            )}
+          </div>
+        </div>
       </div>
     </li>
+  );
+}
+
+/** Simpan id pesanan di HP customer supaya muncul di tab Tiket. */
+function saveTicket(id: string) {
+  try {
+    const list: { id: string; at: string }[] = JSON.parse(localStorage.getItem("forka_tiket") ?? "[]");
+    localStorage.setItem("forka_tiket", JSON.stringify([{ id, at: new Date().toISOString() }, ...list.filter((t) => t.id !== id)].slice(0, 20)));
+  } catch { /* storage penuh / diblokir */ }
+}
+
+type PublicOrder = { id: string; order_no: string; status: "pending" | "paid" | "cancelled"; total: number; created_at: string; table_area: string | null; items: { name: string; qty: number }[] };
+
+function Tickets({ onBrowse }: { onBrowse: () => void }) {
+  const [orders, setOrders] = useState<PublicOrder[] | null>(null);
+  useEffect(() => {
+    let list: { id: string }[] = [];
+    try { list = JSON.parse(localStorage.getItem("forka_tiket") ?? "[]"); } catch { /* abaikan */ }
+    if (!list.length) return setOrders([]);
+    Promise.all(list.map((t) => supabase().rpc("get_order_public", { p_order_id: t.id }).then(({ data }) => data as PublicOrder | null)))
+      .then((res) => setOrders(res.filter((x): x is PublicOrder => !!x)));
+  }, []);
+
+  if (!orders) return <div className="mt-5 h-28 animate-pulse rounded-[var(--radius-card)] bg-line" />;
+  if (!orders.length) {
+    return (
+      <div className="mt-5 rounded-[var(--radius-card)] bg-surface px-6 py-10 text-center ring-1 ring-line">
+        <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-primary-soft text-primary-strong"><ReceiptText size={28} /></span>
+        <p className="mt-4 text-lg font-extrabold">Belum ada tiket</p>
+        <p className="mt-1 text-sm text-ink-3">Tiket muncul di sini setelah kamu mengirim pesanan.</p>
+        <button onClick={onBrowse} className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-primary-soft px-5 py-2.5 text-sm font-bold text-primary-strong">Lihat menu <ArrowRight size={15} /></button>
+      </div>
+    );
+  }
+  const st = { pending: ["Menunggu bayar", "bg-warn-soft text-warn"], paid: ["Lunas", "bg-ok-soft text-ok"], cancelled: ["Dibatalkan", "bg-line text-ink-3"] } as const;
+  return (
+    <ul className="mt-5 space-y-3">
+      {orders.map((o) => (
+        <li key={o.id}>
+          <Link href={`/pesanan/${o.id}`} className="flex items-center gap-4 rounded-[var(--radius-card)] bg-surface p-4 ring-1 ring-line transition hover:ring-primary active:scale-[0.99]">
+            <div className="grid h-14 w-16 shrink-0 place-items-center rounded-xl bg-primary text-white">
+              <span className="tabular text-lg font-extrabold">{o.order_no.replace("A-", "")}</span>
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <p className="font-extrabold">{o.order_no}</p>
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${st[o.status][1]}`}>{st[o.status][0]}</span>
+              </div>
+              <p className="truncate text-xs text-ink-3">{o.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}</p>
+              <p className="text-xs text-ink-3">{new Date(o.created_at).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })}{o.table_area ? ` · ${o.table_area}` : ""}</p>
+            </div>
+            <p className="tabular shrink-0 font-extrabold">{rupiah(o.total)}</p>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+type PointInfo = {
+  name: string | null; phone_masked: string; points: number; point_value_rupiah: number; rupiah_per_point: number; min_redeem_points: number;
+  history: { type: "earn" | "redeem" | "adjust" | "reversal"; points: number; created_at: string; outlet_name: string | null }[];
+};
+
+function MemberPanel() {
+  const [phone, setPhone] = useState("");
+  const [info, setInfo] = useState<PointInfo | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => setPhone(localStorage.getItem("forka_hp") ?? ""), []);
+
+  async function check(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (phone.replace(/\D/g, "").length < 9) return setErr("Masukkan nomor HP yang valid");
+    setBusy(true);
+    setErr("");
+    setNotFound(false);
+    const { data, error } = await supabase().rpc("check_member_points", { p_phone: phone });
+    setBusy(false);
+    if (error) return setErr(errMsg(error));
+    if (!data) return setNotFound(true);
+    localStorage.setItem("forka_hp", phone.trim());
+    setInfo(data as PointInfo);
+  }
+
+  if (info) {
+    const progress = Math.min(100, (info.points / info.min_redeem_points) * 100);
+    return (
+      <div className="mt-5 space-y-4">
+        <div className="relative overflow-hidden rounded-[1.75rem] bg-primary p-6 text-white">
+          <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/15 blur-2xl" />
+          <div className="relative flex items-center justify-between text-sm">
+            <span className="font-extrabold tracking-tight">forka<span className="text-white/60">.</span> member</span>
+            <span className="tabular text-white/70">{info.phone_masked}</span>
+          </div>
+          <p className="relative mt-6 text-sm text-white/70">Halo{info.name ? `, ${info.name}` : ""}</p>
+          <p className="tabular relative text-5xl font-extrabold tracking-tight">{info.points}<span className="ml-2 text-base font-semibold text-white/70">poin</span></p>
+          <p className="relative mt-1 text-sm">Senilai <b>{rupiah(info.points * info.point_value_rupiah)}</b></p>
+          <div className="relative mt-5 h-1.5 overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-white" style={{ width: `${progress}%` }} /></div>
+          <p className="relative mt-2 text-xs text-white/75">{info.points >= info.min_redeem_points ? "Poin kamu udah bisa ditukar di kasir!" : `${info.min_redeem_points - info.points} poin lagi bisa ditukar`}</p>
+        </div>
+        {info.history.length > 0 && (
+          <div className="rounded-[var(--radius-card)] bg-surface p-5 ring-1 ring-line">
+            <p className="text-sm font-bold">Riwayat terakhir</p>
+            <ul className="mt-3 space-y-2.5 text-sm">
+              {info.history.map((h, i) => (
+                <li key={i} className="flex justify-between">
+                  <span>
+                    {{ earn: "Dapat poin", redeem: "Tukar poin", adjust: "Koreksi", reversal: "Pembatalan" }[h.type]}
+                    <span className="block text-xs text-ink-3">{new Date(h.created_at).toLocaleDateString("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" })}</span>
+                  </span>
+                  <span className={`tabular font-bold ${h.points > 0 ? "text-ok" : "text-danger"}`}>{h.points > 0 ? "+" : ""}{h.points}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <button onClick={() => setInfo(null)} className="w-full text-center text-sm font-semibold text-ink-3">Ganti nomor</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-5 space-y-4">
+      <form onSubmit={check} className="rounded-[var(--radius-card)] bg-surface p-5 ring-1 ring-line">
+        <label className="block text-sm font-bold">Nomor HP <span className="text-danger">*</span></label>
+        <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="0812xxxxxxxx" className="tabular mt-2 w-full rounded-xl bg-canvas px-4 py-3.5 text-[15px] outline-none ring-1 ring-line placeholder:text-ink-3 focus:ring-2 focus:ring-primary" />
+        {err && <p className="mt-2 text-sm text-danger">{err}</p>}
+        {notFound && <p className="mt-2 rounded-xl bg-accent-soft px-3 py-2 text-sm text-ink-2">Nomor ini belum terdaftar. Sebut nomor HP kamu ke kasir waktu bayar, poin langsung mulai terkumpul.</p>}
+        <button disabled={busy} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3.5 font-bold text-white shadow-md shadow-primary/20 transition active:scale-[0.98] disabled:opacity-70">
+          {busy && <Loader2 size={18} className="animate-spin" />}Cek poin
+        </button>
+      </form>
+      <div className="rounded-[var(--radius-card)] bg-surface p-5 text-sm leading-relaxed text-ink-2 ring-1 ring-line">
+        <p className="font-bold text-ink">Kenapa jadi member?</p>
+        <ul className="mt-2 space-y-1.5">
+          <li>• <b>Kumpulin poin</b> tiap belanja, berlaku di semua outlet Forka.</li>
+          <li>• <b>Tukar poin</b> jadi potongan harga langsung di kasir.</li>
+          <li>• <b>Gratis daftar</b>, cukup sebut nomor HP ke kasir waktu bayar.</li>
+        </ul>
+      </div>
+    </div>
   );
 }
 
@@ -360,9 +534,9 @@ function ProductSheet({ p, line, canOrder, onClose, onSave }: {
   );
 }
 
-function CartSheet({ open, onClose, cart, total, tableToken, areas, onQty, onNote, onPlaced }: {
-  open: boolean; onClose: () => void; cart: CartLine[]; total: number; tableToken: string | null; areas: string[];
-  onQty: (p: Product, n: number) => void; onNote: (p: Product, note: string) => void; onPlaced: (orderId: string) => void;
+function CartPanel({ cart, total, tableToken, canOrder, areas, onQty, onNote, onBrowse, onPlaced }: {
+  cart: CartLine[]; total: number; tableToken: string | null; canOrder: boolean; areas: string[];
+  onQty: (p: Product, n: number) => void; onNote: (p: Product, note: string) => void; onBrowse: () => void; onPlaced: (orderId: string) => void;
 }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -376,20 +550,11 @@ function CartSheet({ open, onClose, cart, total, tableToken, areas, onQty, onNot
     setName(localStorage.getItem("forka_nama") ?? "");
     setPhone(localStorage.getItem("forka_hp") ?? "");
   }, []);
-  useEffect(() => {
-    if (open && cart.length === 0) onClose();
-  }, [open, cart.length, onClose]);
 
   async function submit() {
     if (!tableToken || cart.length === 0) return;
-    if (!name.trim()) {
-      setErr("Isi nama dulu ya, biar kasir gampang manggil");
-      return;
-    }
-    if (areas.length > 0 && !area) {
-      setErr("Pilih kamu duduk di lantai berapa ya");
-      return;
-    }
+    if (!name.trim()) return setErr("Isi nama dulu ya, biar kasir gampang manggil");
+    if (areas.length > 0 && !area) return setErr("Pilih kamu duduk di lantai berapa ya");
     setErr("");
     setSending(true);
     localStorage.setItem("forka_nama", name.trim());
@@ -410,34 +575,27 @@ function CartSheet({ open, onClose, cart, total, tableToken, areas, onQty, onNot
     onPlaced(data.id);
   }
 
-  const field = "w-full rounded-xl bg-surface px-4 py-3 text-[15px] outline-none ring-1 ring-line placeholder:text-ink-3 focus:ring-2 focus:ring-primary";
+  if (cart.length === 0) {
+    return (
+      <div className="mt-5 rounded-[var(--radius-card)] bg-surface px-6 py-10 text-center ring-1 ring-line">
+        <ShoppingCart size={34} className="mx-auto text-ink-3" />
+        <p className="mt-3 font-extrabold">Keranjang masih kosong</p>
+        <p className="mt-1 text-sm text-ink-3">{canOrder ? "Pilih menu dulu, nanti pesananmu kumpul di sini." : "Scan QR di meja atau di kasir supaya bisa pesan dari HP."}</p>
+        <button onClick={onBrowse} className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-primary-soft px-5 py-2.5 text-sm font-bold text-primary-strong">Lihat menu <ArrowRight size={15} /></button>
+      </div>
+    );
+  }
+
+  const field = "w-full rounded-xl bg-canvas px-4 py-3 text-[15px] outline-none ring-1 ring-line placeholder:text-ink-3 focus:ring-2 focus:ring-primary";
   return (
-    <Sheet
-      open={open}
-      onClose={onClose}
-      title="Pesanan kamu"
-      footer={
-        <>
-          {err && <p className="mb-2 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{err}</p>}
-          <button
-            onClick={submit}
-            disabled={sending}
-            className="flex w-full items-center justify-between rounded-2xl bg-primary px-5 py-4 text-white transition active:scale-[0.98] disabled:opacity-70"
-          >
-            <span className="font-bold">{sending ? "Mengirim..." : "Kirim pesanan"}</span>
-            {sending ? <Loader2 size={18} className="animate-spin" /> : <span className="tabular font-bold">{rupiah(total)}</span>}
-          </button>
-          <p className="mt-2.5 text-center text-xs leading-relaxed text-ink-3">Kamu akan dapat nomor antrian. Sebut nama/nomor ke kasir, lalu bayar tunai atau QRIS.</p>
-        </>
-      }
-    >
-      <ul className="divide-y divide-line px-5">
+    <div className="mt-5 space-y-4">
+      <ul className="divide-y divide-line rounded-[var(--radius-card)] bg-surface px-4 ring-1 ring-line">
         {cart.map((l) => (
           <li key={l.product.id} className="flex gap-3 py-3.5">
             <ProductImage src={l.product.image_url} alt={l.product.name} sizes="64px" className="h-16 w-16 shrink-0 rounded-xl" />
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2">
-                <p className="text-sm font-semibold leading-snug">{l.product.name}</p>
+                <p className="text-sm font-bold leading-snug">{l.product.name}</p>
                 <p className="tabular shrink-0 text-sm font-bold">{rupiah(l.product.price * l.qty)}</p>
               </div>
               <div className="mt-2 flex items-center gap-2">
@@ -453,32 +611,50 @@ function CartSheet({ open, onClose, cart, total, tableToken, areas, onQty, onNot
             </div>
           </li>
         ))}
+        <li className="flex items-center justify-between py-3.5">
+          <span className="text-sm font-bold text-ink-2">Total</span>
+          <span className="tabular text-lg font-extrabold">{rupiah(total)}</span>
+        </li>
       </ul>
 
-      <div className="space-y-2.5 bg-canvas px-5 py-5">
-        <p className="text-sm font-bold">Data pemesan</p>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama kamu *" maxLength={60} className={field} />
-        {areas.length > 0 && (
-          <div className="pt-1">
-            <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><MapPin size={14} className="text-primary" />Duduk di mana? <span className="text-danger">*</span></p>
-            <div className="grid grid-cols-2 gap-2">
-              {areas.map((a) => (
-                <button
-                  key={a}
-                  type="button"
-                  onClick={() => { setArea(a); setErr(""); }}
-                  className={`rounded-xl py-3 text-[15px] font-bold transition active:scale-[0.97] ${area === a ? "bg-primary text-white shadow-md shadow-primary/25" : "bg-surface text-ink-2 ring-1 ring-line hover:ring-primary"}`}
-                >
-                  {a}
-                </button>
-              ))}
+      {canOrder ? (
+        <div className="space-y-2.5 rounded-[var(--radius-card)] bg-surface p-4 ring-1 ring-line">
+          <p className="text-sm font-bold">Data pemesan</p>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama kamu *" maxLength={60} className={field} />
+          {areas.length > 0 && (
+            <div className="pt-1">
+              <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><MapPin size={14} className="text-primary" />Duduk di mana? <span className="text-danger">*</span></p>
+              <div className="grid grid-cols-2 gap-2">
+                {areas.map((a) => (
+                  <button
+                    key={a}
+                    type="button"
+                    onClick={() => { setArea(a); setErr(""); }}
+                    className={`rounded-xl py-3 text-[15px] font-bold transition active:scale-[0.97] ${area === a ? "bg-primary text-white shadow-md shadow-primary/25" : "bg-canvas text-ink-2 ring-1 ring-line hover:ring-primary"}`}
+                  >
+                    {a}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
-        <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="No. HP (opsional, buat kumpulin poin)" inputMode="tel" maxLength={20} className={field} />
-        <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Catatan untuk kasir (opsional)" maxLength={300} rows={2} className={`${field} resize-none`} />
-      </div>
-    </Sheet>
+          )}
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="No. HP (opsional, buat kumpulin poin)" inputMode="tel" maxLength={20} className={field} />
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Catatan untuk kasir (opsional)" maxLength={300} rows={2} className={`${field} resize-none`} />
+          {err && <p className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{err}</p>}
+          <button
+            onClick={submit}
+            disabled={sending}
+            className="mt-1 flex w-full items-center justify-between rounded-2xl bg-primary px-5 py-4 text-white shadow-md shadow-primary/25 transition active:scale-[0.98] disabled:opacity-70"
+          >
+            <span className="font-bold">{sending ? "Mengirim…" : "Kirim pesanan"}</span>
+            {sending ? <Loader2 size={18} className="animate-spin" /> : <span className="tabular font-bold">{rupiah(total)}</span>}
+          </button>
+          <p className="text-center text-xs leading-relaxed text-ink-3">Kamu dapat nomor antrian. Sebut nama/nomor ke kasir, lalu bayar tunai atau QRIS.</p>
+        </div>
+      ) : (
+        <p className="flex items-start gap-3 rounded-2xl bg-accent-soft p-3.5 text-sm text-ink-2"><QrCode size={20} className="shrink-0 text-accent" />Scan QR di meja atau di kasir untuk kirim pesanan dari HP.</p>
+      )}
+    </div>
   );
 }
 

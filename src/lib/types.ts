@@ -32,4 +32,4 @@ export type Member = {
   last_visit_at: string | null; created_at: string;
 };
 export type Employee = { id: string; outlet_id: string; name: string; jabatan: string | null; is_active: boolean; created_at: string };
-export type Attendance = { id: string; employee_id: string; outlet_id: string; type: "in" | "out"; photo_path: string | null; created_at: string; employees?: { name: string } | null };
+export type Attendance = { id: string; employee_id: string; outlet_id: string; type: "in" | "out"; photo_path: string | null; created_at: string; distance_m?: number | null; employees?: { name: string } | null };

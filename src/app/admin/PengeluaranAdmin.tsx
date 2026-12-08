@@ -9,6 +9,7 @@ import {
   receiptUrl, removeReceipt, type Expense, type ExpenseCategory, type ExpenseGroup,
 } from "@/lib/expenses";
 import { compressImage } from "@/lib/image";
+import { fetchItems, fmtQty, fmtUnitCost, unitChoices, type InvItem } from "@/lib/stock";
 import { Badge, Button, Card, Empty, Field, inputCls } from "@/components/ui/kit";
 import { toast, confirmDialog } from "@/components/ui/feedback";
 
@@ -302,6 +303,23 @@ function ExpenseForm({ outletId, cats, initial, onClose, onSaved }: {
   const filtered = q.trim() ? items.filter((c) => c.name.toLowerCase().includes(q.trim().toLowerCase())) : items;
   const selected = cats.find((c) => c.name === f.category);
 
+  // Bahan stok yang terhubung ke item pengeluaran ini (belanja -> stok bertambah)
+  const [inv, setInv] = useState<InvItem[]>([]);
+  useEffect(() => { fetchItems(outletId).then((x) => setInv(x.filter((i) => i.is_active))); }, [outletId]);
+  const linked = inv.filter((i) => i.expense_category === f.category);
+  const [stockItem, setStockItem] = useState("");
+  const [stockOn, setStockOn] = useState(true);
+  const [stockQty, setStockQty] = useState("");
+  const [stockFactor, setStockFactor] = useState(1000);
+  const target = linked.find((i) => i.id === stockItem) ?? linked[0];
+  useEffect(() => {
+    setStockQty("");
+    const t = inv.find((i) => i.expense_category === f.category);
+    if (t) { setStockItem(t.id); const c = unitChoices(t.unit); setStockFactor(c[c.length - 1].factor); }
+  }, [f.category, inv]);
+  const stockBase = (Number(stockQty.replace(",", ".")) || 0) * stockFactor;
+  const addStock = !f.id && !!target && stockOn && stockBase > 0;
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     const amount = Number(f.amount) || 0;
@@ -315,9 +333,16 @@ function ExpenseForm({ outletId, cats, initial, onClose, onSaved }: {
       updated_at: new Date().toISOString(),
     };
     const sb = supabase();
-    const { error } = f.id ? await sb.from("expenses").update(row).eq("id", f.id) : await sb.from("expenses").insert(row);
+    const res = f.id
+      ? await sb.from("expenses").update(row).eq("id", f.id).select("id").single()
+      : await sb.from("expenses").insert(row).select("id").single();
+    if (res.error) { setBusy(false); return toast(errMsg(res.error), "error"); }
+    if (addStock && target) {
+      const { error: se } = await sb.rpc("record_purchase", { p_item_id: target.id, p_qty: stockBase, p_total: amount, p_expense_id: res.data.id, p_note: f.note.trim() || selected.name });
+      if (se) toast(`Pengeluaran tersimpan, tapi stok gagal ditambah: ${errMsg(se)}`, "error");
+      else toast(`Stok ${target.name} +${fmtQty(stockBase, target.unit)}`, "info");
+    }
     setBusy(false);
-    if (error) return toast(errMsg(error), "error");
     fresh.current = null; // sudah tersimpan, jangan dihapus saat panel ditutup
     if (initial.receipt_path && initial.receipt_path !== f.receipt_path) removeReceipt(initial.receipt_path);
     toast(f.id ? "Pengeluaran diperbarui" : `Tercatat: ${selected.name} ${rupiah(amount)}`);
@@ -387,6 +412,37 @@ function ExpenseForm({ outletId, cats, initial, onClose, onSaved }: {
           </div>
           {selected?.exclude_from_profit && <p className="mt-2 rounded-lg bg-warn-soft px-2.5 py-1.5 text-xs text-warn">Item ini dicatat tapi tidak mengurangi laba.</p>}
         </div>
+
+        {/* Masuk ke stok (kalau item ini terhubung ke bahan) */}
+        {!f.id && target && (
+          <div className={`rounded-2xl p-3.5 ring-1 transition ${stockOn ? "bg-primary-soft/50 ring-primary/25" : "bg-canvas ring-line"}`}>
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-bold">
+              <input type="checkbox" checked={stockOn} onChange={(e) => setStockOn(e.target.checked)} className="h-4 w-4 accent-[var(--color-primary)]" />
+              Tambah ke stok bahan
+            </label>
+            {stockOn && (
+              <div className="mt-2.5 space-y-2">
+                {linked.length > 1 && (
+                  <select value={target.id} onChange={(e) => setStockItem(e.target.value)} className={inputCls}>
+                    {linked.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+                  </select>
+                )}
+                <div className="flex gap-2">
+                  <input inputMode="decimal" value={stockQty} onChange={(e) => setStockQty(e.target.value.replace(/[^\d.,]/g, ""))} placeholder={`Jumlah ${target.name}`} className={`${inputCls} tabular font-bold`} />
+                  {unitChoices(target.unit).length > 1 && (
+                    <select value={stockFactor} onChange={(e) => setStockFactor(Number(e.target.value))} className={`${inputCls} w-24`}>
+                      {unitChoices(target.unit).map((c) => <option key={c.label} value={c.factor}>{c.label}</option>)}
+                    </select>
+                  )}
+                </div>
+                <p className="text-xs text-ink-3">
+                  Stok sekarang {fmtQty(target.stock, target.unit)}
+                  {stockBase > 0 && Number(f.amount) > 0 && <> · harga {fmtUnitCost(Number(f.amount) / stockBase, target.unit)}</>}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* 3. Nominal */}
         <Field label="Nominal">

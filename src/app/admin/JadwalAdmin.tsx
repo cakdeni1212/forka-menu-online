@@ -7,6 +7,7 @@ import { rupiah } from "@/lib/format";
 import { datesBetween, hhmm, loadPayrollData, shiftFor, type PayEmployee, type PayrollSettings, type ScheduleRow, type Shift } from "@/lib/payroll";
 import { Button, Card, Empty, Field, inputCls } from "@/components/ui/kit";
 import { toast, confirmDialog } from "@/components/ui/feedback";
+import LokasiAbsen from "./LokasiAbsen";
 
 const todayWIB = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 /** Senin dari minggu yang memuat tanggal d */
@@ -147,6 +148,8 @@ export default function JadwalAdmin({ outletId }: { outletId: string }) {
           </Card>
         )}
       </div>
+
+      <LokasiAbsen outletId={outletId} />
 
       {/* Jadwal mingguan */}
       <Card

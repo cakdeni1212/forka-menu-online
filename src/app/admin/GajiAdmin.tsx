@@ -24,7 +24,7 @@ const shiftMonth = (ym: string, dir: number) => {
 const monthLabel = (ym: string) => new Date(ym + "-01T00:00:00Z").toLocaleDateString("id-ID", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** Satu baris gaji: dari slip yang tersimpan, atau dihitung dari absen kalau belum ada. */
-type Row = Omit<Payslip, "id" | "paid_at" | "expense_id"> & { id?: string; paid_at: string | null; expense_id: string | null; absent_days: number };
+export type Row = Omit<Payslip, "id" | "paid_at" | "expense_id"> & { id?: string; paid_at: string | null; expense_id: string | null; absent_days: number };
 
 export default function GajiAdmin({ outletId, outletName }: { outletId: string; outletName: string }) {
   const [month, setMonth] = useState(todayWIB().slice(0, 7));
@@ -300,7 +300,7 @@ function ExtraInput({ amount, note, onSave }: { amount: number; note: string; on
 }
 
 /** Slip gaji yang bisa dicetak / disimpan PDF / dibagikan. */
-function SlipModal({ row, month, outletName, days, onClose }: { row: Row; month: string; outletName: string; days: DayRecord[]; onClose: () => void }) {
+export function SlipModal({ row, month, outletName, days, onClose }: { row: Row; month: string; outletName: string; days: DayRecord[]; onClose: () => void }) {
   const late = days.filter((d) => d.late_fine > 0);
   const lines: [string, number][] = [
     ["Gaji pokok", row.base_salary],

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Download, LogIn, LogOut, Camera, AlertTriangle, Clock3, CalendarDays, X, AlarmClock, UserX } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { tanggalJam, rupiah } from "@/lib/format";
+import { rupiah } from "@/lib/format";
 import { buildDays, hhmm as jamShift, loadPayrollData, wibTime, type DayRecord, type PayEmployee } from "@/lib/payroll";
 import type { Attendance } from "@/lib/types";
 import { Badge, Button, Card, Empty, th, td } from "@/components/ui/kit";
@@ -24,6 +24,7 @@ export default function AbsenAdmin({ outletId }: { outletId: string }) {
   const [days, setDays] = useState<DayRecord[]>([]);
   const [emps, setEmps] = useState<PayEmployee[]>([]);
   const [hasShift, setHasShift] = useState(true);
+  const [view, setView] = useState<"telat" | "rekap" | "log">("telat");
 
   const load = useCallback(async () => {
     const sb = supabase();
@@ -60,6 +61,25 @@ export default function AbsenAdmin({ outletId }: { outletId: string }) {
   const totalMin = recap.reduce((s, r) => s + r.total_minutes, 0);
   const open = recap.filter((r) => r.open_shift).length;
 
+  const lateCount = days.filter((d) => d.late_fine > 0).length;
+
+  // Pasangkan absen masuk dengan pulang berikutnya (maks 16 jam), terbaru di atas
+  const shiftsLog = (() => {
+    const asc = [...log].sort((x, y) => x.created_at.localeCompare(y.created_at));
+    const used = new Set<string>();
+    const rows: { in: Attendance | null; out: Attendance | null }[] = [];
+    asc.forEach((a, i) => {
+      if (used.has(a.id)) return;
+      if (a.type === "in") {
+        const next = asc.slice(i + 1).find((x) => x.employee_id === a.employee_id);
+        const ok = next && next.type === "out" && Date.parse(next.created_at) - Date.parse(a.created_at) <= 16 * 3600_000;
+        if (ok) used.add(next!.id);
+        rows.push({ in: a, out: ok ? next! : null });
+      } else rows.push({ in: null, out: a });
+    });
+    return rows.sort((x, y) => (y.in ?? y.out)!.created_at.localeCompare((x.in ?? x.out)!.created_at));
+  })();
+
   return (
     <div className="space-y-5 p-4 md:p-6">
       <div className="flex flex-wrap items-center gap-2">
@@ -85,56 +105,91 @@ export default function AbsenAdmin({ outletId }: { outletId: string }) {
         </div>
       </div>
 
-      <TelatReport days={days} emps={emps} hasShift={hasShift} from={from} to={to} />
+      {/* Tab: keterlambatan / rekap jam kerja / log */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex gap-0.5 rounded-xl bg-line/60 p-1">
+          {([["telat", "Keterlambatan", lateCount], ["rekap", "Rekap jam kerja", recap.filter((r) => r.days > 0).length], ["log", "Log absen", shiftsLog.length]] as const).map(([k, l, n]) => (
+            <button key={k} onClick={() => setView(k)} className={`flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-bold transition ${view === k ? "bg-surface text-ink shadow-sm" : "text-ink-3 hover:text-ink"}`}>
+              {l}
+              <span className={`tabular rounded-full px-1.5 text-[11px] ${view === k ? (k === "telat" && n ? "bg-warn-soft text-warn" : "bg-primary-soft text-primary-strong") : "bg-line text-ink-3"}`}>{n}</span>
+            </button>
+          ))}
+        </div>
+      </div>
 
-      <Card padded={false} title="Rekap jam kerja">
-        {recap.length === 0 ? (
-          <Empty icon={<Clock3 size={22} />} title="Belum ada data" />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="border-b border-line"><tr><th className={th}>Nama</th><th className={`${th} text-right`}>Hari masuk</th><th className={`${th} hidden text-right sm:table-cell`}>Shift lengkap</th><th className={`${th} text-right`}>Total jam</th><th className={th} /></tr></thead>
-              <tbody className="divide-y divide-line">
-                {recap.map((r) => (
-                  <tr key={r.employee_id} className="hover:bg-canvas">
-                    <td className={td}>
-                      <p className="font-semibold">{r.name}</p>
-                      <p className="text-xs text-ink-3">{r.jabatan ?? "—"}</p>
-                    </td>
-                    <td className={`${td} tabular text-right`}>{r.days}</td>
-                    <td className={`${td} tabular hidden text-right sm:table-cell`}>{r.shifts}</td>
-                    <td className={`${td} tabular text-right font-extrabold`}>{hhmm(r.total_minutes)}</td>
-                    <td className={`${td} text-right`}>{r.open_shift && <Badge tone="warn"><AlertTriangle size={12} />Belum pulang</Badge>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-
-      <Card padded={false} title="Log absen" subtitle="200 terakhir di periode ini">
-        {log.length === 0 ? (
-          <Empty icon={<LogIn size={22} />} title="Belum ada absen di periode ini" />
-        ) : (
-          <ul className="divide-y divide-line">
-            {log.map((a) => (
-              <li key={a.id} className="flex items-center gap-3 px-5 py-3 text-sm">
-                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${a.type === "in" ? "bg-ok-soft text-ok" : "bg-primary-soft text-primary-strong"}`}>
-                  {a.type === "in" ? <LogIn size={16} /> : <LogOut size={16} />}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">{a.employees?.name}</p>
-                  <p className="text-xs text-ink-3">{a.type === "in" ? "Masuk" : "Pulang"} · {tanggalJam(a.created_at)}</p>
-                </div>
-                {a.photo_path && (
-                  <Button variant="secondary" size="sm" onClick={() => showPhoto(a.photo_path!)}><Camera size={14} />Foto</Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      {view === "telat" && (
+        <TelatReport days={days} emps={emps} hasShift={hasShift} from={from} to={to} />
+      )}
+      {view === "rekap" && (
+        <Card padded={false} title="Rekap jam kerja">
+          {recap.length === 0 ? (
+            <Empty icon={<Clock3 size={22} />} title="Belum ada data" />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b border-line"><tr><th className={th}>Nama</th><th className={`${th} text-right`}>Hari masuk</th><th className={`${th} hidden text-right sm:table-cell`}>Shift lengkap</th><th className={`${th} text-right`}>Total jam</th><th className={th} /></tr></thead>
+                <tbody className="divide-y divide-line">
+                  {recap.map((r) => (
+                    <tr key={r.employee_id} className="hover:bg-canvas">
+                      <td className={td}>
+                        <p className="font-semibold">{r.name}</p>
+                        <p className="text-xs text-ink-3">{r.jabatan ?? "—"}</p>
+                      </td>
+                      <td className={`${td} tabular text-right`}>{r.days}</td>
+                      <td className={`${td} tabular hidden text-right sm:table-cell`}>{r.shifts}</td>
+                      <td className={`${td} tabular text-right font-extrabold`}>{hhmm(r.total_minutes)}</td>
+                      <td className={`${td} text-right`}>{r.open_shift && <Badge tone="warn"><AlertTriangle size={12} />Belum pulang</Badge>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
+      {view === "log" && (
+        <Card padded={false} title="Log absen" subtitle="Satu baris per shift: masuk & pulang dipasangkan otomatis">
+          {shiftsLog.length === 0 ? (
+            <Empty icon={<LogIn size={22} />} title="Belum ada absen di periode ini" />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-sm">
+                <thead className="border-b border-line">
+                  <tr><th className={th}>Karyawan</th><th className={th}>Tanggal</th><th className={th}>Masuk</th><th className={th}>Pulang</th><th className={`${th} text-right`}>Durasi</th></tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {shiftsLog.map((r) => {
+                    const rec = r.in ? days.find((d) => d.in_at === r.in!.created_at) : undefined;
+                    const dur = r.in && r.out ? Math.round((Date.parse(r.out.created_at) - Date.parse(r.in.created_at)) / 60000) : null;
+                    return (
+                      <tr key={(r.in ?? r.out)!.id} className="hover:bg-canvas">
+                        <td className={td}>
+                          <p className="font-semibold">{(r.in ?? r.out)!.employees?.name}</p>
+                          {rec?.shift && <p className="text-xs text-ink-3">Shift {rec.shift.name}</p>}
+                        </td>
+                        <td className={`${td} tabular whitespace-nowrap text-ink-2`}>
+                          {new Date((r.in ?? r.out)!.created_at).toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Jakarta" })}
+                        </td>
+                        <td className={td}>
+                          {r.in ? (
+                            <Stamp kind="in" at={r.in.created_at} dist={r.in.distance_m} photo={r.in.photo_path} onPhoto={showPhoto} late={rec && rec.late_fine > 0 ? rec.late_min : 0} />
+                          ) : <span className="text-xs text-ink-3">—</span>}
+                        </td>
+                        <td className={td}>
+                          {r.out ? (
+                            <Stamp kind="out" at={r.out.created_at} dist={r.out.distance_m} photo={r.out.photo_path} onPhoto={showPhoto} />
+                          ) : <Badge tone="warn">Belum pulang</Badge>}
+                        </td>
+                        <td className={`${td} tabular text-right font-bold`}>{dur != null ? hhmm(dur) : "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
 
       {photo && (
         <div className="fixed inset-0 z-50 grid animate-fade-in place-items-center bg-ink/70 p-4 backdrop-blur-sm" onClick={() => setPhoto(null)}>
@@ -228,5 +283,23 @@ function TelatReport({ days, emps, hasShift, from, to }: { days: DayRecord[]; em
         </div>
       )}
     </Card>
+  );
+}
+
+function Stamp({ kind, at, dist, photo, onPhoto, late = 0 }: { kind: "in" | "out"; at: string; dist?: number | null; photo: string | null; onPhoto: (p: string) => void; late?: number }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${kind === "in" ? "bg-ok-soft text-ok" : "bg-primary-soft text-primary-strong"}`}>
+        {kind === "in" ? <LogIn size={14} /> : <LogOut size={14} />}
+      </span>
+      <div>
+        <p className="tabular font-bold">{wibTime(at)}</p>
+        {late > 0 && <p className="text-[11px] font-bold text-warn">telat {late} mnt</p>}
+        {dist != null && <p className="text-[11px] text-ink-3">± {dist} m dari outlet</p>}
+      </div>
+      {photo && (
+        <button onClick={() => onPhoto(photo)} title="Lihat selfie" className="grid h-8 w-8 place-items-center rounded-full text-ink-3 ring-1 ring-line hover:bg-canvas hover:text-ink"><Camera size={14} /></button>
+      )}
+    </div>
   );
 }
