@@ -6,7 +6,9 @@ export const jam = (iso: string) =>
 export const tanggalJam = (iso: string) =>
   new Date(iso).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
-export const PAYMENT_LABEL: Record<string, string> = { cash: "Tunai", qris: "QRIS", debit: "Debit", transfer: "Transfer" };
+// Pembayaran di kasir: tunai atau QRIS lewat mesin EDC (dikonfirmasi manual oleh kasir).
+// debit/transfer tetap ada di database untuk data lama, tapi tidak ditawarkan di kasir.
+export const PAYMENT_LABEL: Record<string, string> = { cash: "Tunai", qris: "QRIS (EDC)", debit: "Debit", transfer: "Transfer" };
 
 /** Awal hari ini (WIB) dalam ISO, untuk filter laporan harian. */
 export function startOfTodayWIB(): string {
@@ -14,4 +16,13 @@ export function startOfTodayWIB(): string {
   const wib = new Date(now.getTime() + 7 * 3600_000);
   const d = Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth(), wib.getUTCDate()) - 7 * 3600_000;
   return new Date(d).toISOString();
+}
+
+/** "baru saja", "5 mnt", "1 jam 20 mnt" sejak waktu tertentu. */
+export function sejak(iso: string, now = Date.now()): string {
+  const m = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
+  if (m < 1) return "baru saja";
+  if (m < 60) return `${m} mnt`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h} jam ${m % 60} mnt` : `${h} jam`;
 }
