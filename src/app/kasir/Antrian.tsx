@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Search, MapPin, Smartphone, Store, StickyNote, Coffee, X, Plus } from "lucide-react";
 import { supabase, errMsg } from "@/lib/supabase";
-import { rupiah, jam, sejak } from "@/lib/format";
+import { rupiah, hariIni, jamAtauTanggal, sejak } from "@/lib/format";
 import { tableName, type Order } from "@/lib/types";
 
 /** Area pesanan: dari meja, atau lantai yang dipilih customer di QR umum. */
@@ -133,7 +133,7 @@ function OrderTicket({ o, now, first, onPay, onAdd, onChanged }: { o: Order; now
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <span className={`tabular rounded-full px-2.5 py-1 text-xs font-bold ${lama ? "bg-warn-soft text-warn" : "bg-canvas text-ink-2"}`}>{sejak(o.created_at, now)}</span>
-          <span className="text-xs text-ink-3">{jam(o.created_at)}</span>
+          <span className={`text-xs ${hariIni(o.created_at) ? "text-ink-3" : "font-bold text-warn"}`}>{jamAtauTanggal(o.created_at)}</span>
         </div>
       </div>
 

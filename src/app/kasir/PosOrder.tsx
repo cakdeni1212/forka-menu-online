@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Search, ShoppingBag, Trash2, Loader2, X, ChevronUp, PauseCircle, ArrowLeft, Minus, Plus } from "lucide-react";
 import { supabase, errMsg } from "@/lib/supabase";
-import { rupiah } from "@/lib/format";
+import { rupiah, hariIni, tanggalJam } from "@/lib/format";
 import type { CartLine, Category, Order, Product } from "@/lib/types";
 import { ProductImage } from "@/components/ProductImage";
 import { Stepper } from "@/components/ui/Sheet";
@@ -209,7 +209,7 @@ export function PosOrder({
         {editOrder && (
           <div className="mb-3 flex items-center gap-3 rounded-2xl bg-primary-soft px-4 py-3 text-sm">
             <button onClick={leaveBill} disabled={busy || billBusy} className="grid h-8 w-8 place-items-center rounded-full bg-surface text-primary-strong" aria-label="Kembali"><ArrowLeft size={16} /></button>
-            <p className="text-primary-strong">Nambah item ke bill <b className="tabular">{editOrder.order_no}</b> · {editOrder.customer_name ?? "Tanpa nama"}</p>
+            <p className="text-primary-strong">Nambah item ke bill <b className="tabular">{editOrder.order_no}</b> · {editOrder.customer_name ?? "Tanpa nama"}{!hariIni(editOrder.created_at) && ` · ${tanggalJam(editOrder.created_at)}`}</p>
           </div>
         )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">

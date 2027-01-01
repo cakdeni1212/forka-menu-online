@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BellRing, CalendarCheck, Fingerprint, ReceiptText, SquarePlus, Wallet } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useStaff } from "@/lib/useStaff";
-import { startOfTodayWIB } from "@/lib/format";
+import { hariIni, startOfTodayWIB } from "@/lib/format";
 import type { Order } from "@/lib/types";
 import StaffGate from "@/components/StaffGate";
 import Receipt from "@/components/Receipt";
@@ -37,10 +37,11 @@ function Kasir({ s }: { s: ReturnType<typeof useStaff> }) {
   const [printing, setPrinting] = useState<Order | null>(null);
   const [editing, setEditing] = useState<Order | null>(null); // open bill yang lagi ditambah itemnya
 
+  // Pesanan hari ini + semua yang belum dibayar, supaya open bill tidak hilang lewat tengah malam
   const loadOrders = useCallback(async () => {
     const { data } = await supabase()
       .from("orders").select(ORDER_SELECT)
-      .eq("outlet_id", outletId).gte("created_at", startOfTodayWIB())
+      .eq("outlet_id", outletId).or(`status.eq.pending,created_at.gte."${startOfTodayWIB()}"`)
       .order("created_at", { ascending: false });
     setOrders((data as Order[]) ?? []);
   }, [outletId]);
@@ -127,7 +128,7 @@ function Kasir({ s }: { s: ReturnType<typeof useStaff> }) {
           }}
         />
       )}
-      {tab === "riwayat" && <Riwayat orders={orders} onPrint={setPrinting} />}
+      {tab === "riwayat" && <Riwayat orders={orders.filter((o) => hariIni(o.created_at))} onPrint={setPrinting} />}
       {tab === "keluar" && <PengeluaranKasir outletId={outletId} />}
 
       {paying && (

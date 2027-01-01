@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Banknote, QrCode, X, Delete, Loader2, CheckCircle2, Sparkles, UserRound, Phone } from "lucide-react";
 import { supabase, errMsg } from "@/lib/supabase";
-import { rupiah } from "@/lib/format";
+import { rupiah, hariIni, tanggalJam } from "@/lib/format";
 import { tableName, type LoyaltySettings, type Member, type Order, type PaymentMethod } from "@/lib/types";
 
 type MemberLookup = { found: boolean; member?: Member; settings: LoyaltySettings };
@@ -92,7 +92,7 @@ export function PayDialog({ order, onClose, onPaid }: { order: Order; onClose: (
       <div className="relative flex max-h-[96dvh] w-full max-w-4xl animate-sheet-up flex-col overflow-hidden rounded-t-[1.75rem] bg-surface shadow-2xl sm:animate-rise sm:rounded-[1.75rem]">
         <header className="flex items-center justify-between border-b border-line px-6 py-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-ink-3">Pembayaran</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-ink-3">Pembayaran{!hariIni(order.created_at) && ` · bill ${tanggalJam(order.created_at)}`}</p>
             <h2 className="text-xl font-extrabold tracking-tight">
               {order.order_no}
               <span className="ml-2 font-semibold text-ink-2">{order.customer_name ?? ""}</span>
