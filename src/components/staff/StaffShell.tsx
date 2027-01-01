@@ -12,9 +12,11 @@ export type NavItem<K extends string> = { key: K; label: string; icon: LucideIco
  * tab bar di bawah (HP), dan top bar berisi outlet, jam, dan nama staff.
  */
 export function StaffShell<K extends string>({
-  title, nav, active, onNav, outlets, outletId, onOutlet, staffName, onSignOut, actions, children,
+  title, nav, active, onNav, outlets, outletId, onOutlet, staffName, onSignOut, actions, children, homeLink = true,
 }: {
   title: string;
+  /** Logo "f." bisa diklik ke halaman utama? (kasir: tidak) */
+  homeLink?: boolean;
   nav: NavItem<K>[];
   active: K;
   onNav: (k: K) => void;
@@ -31,7 +33,11 @@ export function StaffShell<K extends string>({
     <div className="min-h-dvh md:pl-[88px] print:pl-0">
       {/* Rail kiri */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[88px] flex-col print:!hidden items-center border-r border-line bg-surface py-5 md:flex">
-        <Link href="/" className="text-lg font-extrabold tracking-tight">f<span className="text-accent">.</span></Link>
+        {homeLink ? (
+          <Link href="/" className="text-lg font-extrabold tracking-tight">f<span className="text-accent">.</span></Link>
+        ) : (
+          <span className="select-none text-lg font-extrabold tracking-tight">f<span className="text-accent">.</span></span>
+        )}
         <nav className="mt-8 flex flex-1 flex-col gap-1.5">
           {nav.map((n) => <RailButton key={n.key} item={n} active={active === n.key} onClick={() => onNav(n.key)} />)}
         </nav>
