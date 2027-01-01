@@ -1,20 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BellRing, CalendarCheck, Fingerprint, ReceiptText, SquarePlus } from "lucide-react";
+import { BellRing, CalendarCheck, Fingerprint, ReceiptText, SquarePlus, Wallet } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useStaff } from "@/lib/useStaff";
-import { startOfTodayWIB } from "@/lib/format";
+import { hariIni, startOfTodayWIB } from "@/lib/format";
 import type { Order } from "@/lib/types";
 import StaffGate from "@/components/StaffGate";
 import Receipt from "@/components/Receipt";
 import { StaffShell, type NavItem } from "@/components/staff/StaffShell";
+import { toast } from "@/components/ui/feedback";
 import { Antrian } from "./Antrian";
 import { PosOrder } from "./PosOrder";
 import { PayDialog } from "./PayDialog";
 import { Riwayat } from "./Riwayat";
+import { PengeluaranKasir } from "./PengeluaranKasir";
 
-type Tab = "masuk" | "baru" | "riwayat" | "absen";
+type Tab = "masuk" | "baru" | "riwayat" | "keluar" | "absen";
 const ORDER_SELECT = "*, order_items(*), tables(label, area)";
 
 export default function KasirPage() {
@@ -33,11 +35,13 @@ function Kasir({ s }: { s: ReturnType<typeof useStaff> }) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [paying, setPaying] = useState<Order | null>(null);
   const [printing, setPrinting] = useState<Order | null>(null);
+  const [editing, setEditing] = useState<Order | null>(null); // open bill yang lagi ditambah itemnya
 
+  // Pesanan hari ini + semua yang belum dibayar, supaya open bill tidak hilang lewat tengah malam
   const loadOrders = useCallback(async () => {
     const { data } = await supabase()
       .from("orders").select(ORDER_SELECT)
-      .eq("outlet_id", outletId).gte("created_at", startOfTodayWIB())
+      .eq("outlet_id", outletId).or(`status.eq.pending,created_at.gte."${startOfTodayWIB()}"`)
       .order("created_at", { ascending: false });
     setOrders((data as Order[]) ?? []);
   }, [outletId]);
@@ -73,31 +77,50 @@ function Kasir({ s }: { s: ReturnType<typeof useStaff> }) {
     { key: "masuk", label: "Antrian", icon: BellRing, badge: pendingCount },
     { key: "baru", label: "Order baru", icon: SquarePlus },
     { key: "riwayat", label: "Hari ini", icon: CalendarCheck },
+    { key: "keluar", label: "Pengeluaran", icon: Wallet },
     { key: "absen", label: "Absen", icon: Fingerprint, href: "/absen" },
   ];
-  const titles: Record<Tab, string> = { masuk: "Antrian pesanan", baru: "Order baru", riwayat: "Transaksi hari ini", absen: "Absen" };
+  const titles: Record<Tab, string> = { masuk: "Antrian pesanan", baru: "Order baru", riwayat: "Transaksi hari ini", keluar: "Pengeluaran", absen: "Absen" };
 
   return (
     <StaffShell
       title={titles[tab]}
       nav={nav}
       active={tab}
-      onNav={setTab}
+      homeLink={false}
+      onNav={(t) => { setEditing(null); setTab(t); }}
       outlets={s.outlets}
       outletId={outletId}
-      onOutlet={s.setOutletId}
+      onOutlet={(id) => { setEditing(null); s.setOutletId(id); }}
       staffName={s.staff?.name}
       onSignOut={s.signOut}
-      actions={tab !== "baru" && (
+      actions={(tab === "masuk" || tab === "riwayat") && !editing && (
         <button onClick={() => setTab("baru")} className="hidden items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-bold text-white transition active:scale-95 sm:flex">
           <ReceiptText size={16} /> Order baru
         </button>
       )}
     >
-      {tab === "masuk" && <Antrian orders={orders} onPay={setPaying} onChanged={loadOrders} />}
+      {tab === "masuk" && !editing && <Antrian orders={orders} onPay={setPaying} onChanged={loadOrders} onAdd={setEditing} />}
+      {tab === "masuk" && editing && (
+        <PosOrder
+          key={editing.id}
+          outletId={outletId}
+          editOrder={editing}
+          onCreated={() => {}}
+          onEditDone={async (added) => {
+            if (added) toast(`Item ditambah ke ${editing.order_no}`);
+            await loadOrders(); // muat total baru dulu, supaya tombol Bayar tidak memakai total lama
+            setEditing(null);
+          }}
+        />
+      )}
       {tab === "baru" && (
         <PosOrder
           outletId={outletId}
+          onHeld={(no) => {
+            toast(`Bill ${no} disimpan — cek di Antrian`);
+            loadOrders();
+          }}
           onCreated={async (id) => {
             const { data } = await supabase().from("orders").select(ORDER_SELECT).eq("id", id).single();
             await loadOrders();
@@ -105,7 +128,8 @@ function Kasir({ s }: { s: ReturnType<typeof useStaff> }) {
           }}
         />
       )}
-      {tab === "riwayat" && <Riwayat orders={orders} onPrint={setPrinting} />}
+      {tab === "riwayat" && <Riwayat orders={orders.filter((o) => hariIni(o.created_at))} onPrint={setPrinting} />}
+      {tab === "keluar" && <PengeluaranKasir outletId={outletId} />}
 
       {paying && (
         <PayDialog

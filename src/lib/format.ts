@@ -18,6 +18,12 @@ export function startOfTodayWIB(): string {
   return new Date(d).toISOString();
 }
 
+/** Apakah waktu ini masih hari ini (WIB)? */
+export const hariIni = (iso: string) => new Date(iso).getTime() >= new Date(startOfTodayWIB()).getTime();
+
+/** Jam saja kalau hari ini, tanggal + jam kalau dari hari sebelumnya (mis. bill yang belum dibayar). */
+export const jamAtauTanggal = (iso: string) => (hariIni(iso) ? jam(iso) : tanggalJam(iso));
+
 /** "baru saja", "5 mnt", "1 jam 20 mnt" sejak waktu tertentu. */
 export function sejak(iso: string, now = Date.now()): string {
   const m = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));

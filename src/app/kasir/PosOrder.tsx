@@ -1,15 +1,29 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Search, ShoppingBag, Trash2, Loader2, X, ChevronUp } from "lucide-react";
+import { Search, ShoppingBag, Trash2, Loader2, X, ChevronUp, PauseCircle, ArrowLeft, Minus, Plus } from "lucide-react";
 import { supabase, errMsg } from "@/lib/supabase";
-import { rupiah } from "@/lib/format";
-import type { CartLine, Category, Product } from "@/lib/types";
+import { rupiah, hariIni, tanggalJam } from "@/lib/format";
+import type { CartLine, Category, Order, Product } from "@/lib/types";
 import { ProductImage } from "@/components/ProductImage";
 import { Stepper } from "@/components/ui/Sheet";
+import { confirmDialog } from "@/components/ui/feedback";
 
-/** Order langsung di kasir (walk-in): grid menu berfoto + keranjang di kanan. */
-export function PosOrder({ outletId, onCreated }: { outletId: string; onCreated: (id: string) => void }) {
+/**
+ * Order langsung di kasir (walk-in): grid menu berfoto + keranjang di kanan.
+ * - "Bayar sekarang" → buat pesanan lalu buka pembayaran.
+ * - "Simpan bill" → open bill / tahan transaksi, nongol di Antrian, bisa ditambah nanti.
+ * - Kalau `editOrder` diisi → mode tambah item ke bill yang sudah ada.
+ */
+export function PosOrder({
+  outletId, onCreated, onHeld, editOrder, onEditDone,
+}: {
+  outletId: string;
+  onCreated: (id: string) => void;
+  onHeld?: (orderNo: string) => void;
+  editOrder?: Order | null;
+  onEditDone?: (added: boolean) => void;
+}) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [cat, setCat] = useState("all");
@@ -43,37 +57,99 @@ export function PosOrder({ outletId, onCreated }: { outletId: string; onCreated:
     setCart((c) => (q <= 0 ? c.filter((l) => l.product.id !== id) : c.map((l) => (l.product.id === id ? { ...l, qty: Math.min(99, q) } : l))));
   const setNote = (id: string, note: string) => setCart((c) => c.map((l) => (l.product.id === id ? { ...l, note } : l)));
 
-  async function submit() {
+  const items = () => cart.map((l) => ({ product_id: l.product.id, qty: l.qty, note: l.note }));
+  const [busyKind, setBusyKind] = useState<"pay" | "hold" | null>(null);
+
+  async function submit(kind: "pay" | "hold") {
+    if (kind === "hold" && !name.trim()) return setErr("Isi nama / nomor meja dulu biar bill-nya gampang dicari.");
     setBusy(true);
+    setBusyKind(kind);
     setErr("");
-    const { data, error } = await supabase().rpc("place_pos_order", {
-      p_outlet_id: outletId,
-      p_items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty, note: l.note })),
-      p_customer_name: name,
-    });
+    const { data, error } = await supabase().rpc("place_pos_order", { p_outlet_id: outletId, p_items: items(), p_customer_name: name });
     setBusy(false);
+    setBusyKind(null);
     if (error) return setErr(errMsg(error));
     setCart([]);
     setName("");
     setCartOpen(false);
-    onCreated(data.id);
+    if (kind === "hold") onHeld?.(data.order_no);
+    else onCreated(data.id);
+  }
+
+  async function addToBill() {
+    if (!editOrder) return;
+    setBusy(true);
+    setErr("");
+    const { error } = await supabase().rpc("add_order_items", { p_order_id: editOrder.id, p_items: items() });
+    setBusy(false);
+    if (error) return setErr(errMsg(error));
+    setCart([]);
+    setCartOpen(false);
+    onEditDone?.(true);
+  }
+
+  // Item yang sudah ada di bill (mode tambah): bisa dikurangi/hapus langsung
+  const [billItems, setBillItems] = useState(editOrder?.order_items ?? []);
+  useEffect(() => setBillItems(editOrder?.order_items ?? []), [editOrder]);
+  const billTotal = billItems.reduce((s, i) => s + i.price * i.qty, 0);
+  const [billBusy, setBillBusy] = useState(false); // satu perubahan sekali jalan, supaya tap cepat tidak saling timpa
+  async function setBillQty(id: string, qty: number) {
+    setErr("");
+    setBillBusy(true);
+    const { error } = await supabase().rpc("set_order_item_qty", { p_item_id: id, p_qty: qty });
+    setBillBusy(false);
+    if (error) return setErr(errMsg(error));
+    setBillItems((b) => (qty <= 0 ? b.filter((i) => i.id !== id) : b.map((i) => (i.id === id ? { ...i, qty } : i))));
+  }
+
+  // Keluar dari mode tambah: jangan buang item yang belum masuk bill tanpa tanya
+  async function leaveBill() {
+    if (cart.length > 0 && !(await confirmDialog({ title: "Item tambahan belum disimpan", body: `${count} item belum masuk ke bill. Tetap keluar?`, confirmText: "Keluar", danger: true }))) return;
+    onEditDone?.(false);
   }
 
   const cartPanel = (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-5 pb-3 pt-5">
-        <h2 className="text-lg font-extrabold tracking-tight">Pesanan <span className="text-ink-3">{count > 0 && `· ${count}`}</span></h2>
+        {editOrder ? (
+          <h2 className="min-w-0 text-lg font-extrabold tracking-tight">
+            <span className="tabular">{editOrder.order_no}</span> <span className="font-semibold text-ink-3">· {editOrder.customer_name ?? "Tanpa nama"}</span>
+          </h2>
+        ) : (
+          <h2 className="text-lg font-extrabold tracking-tight">Pesanan <span className="text-ink-3">{count > 0 && `· ${count}`}</span></h2>
+        )}
         {cart.length > 0 && (
           <button onClick={() => setCart([])} className="flex items-center gap-1 text-xs font-semibold text-ink-3 hover:text-danger"><Trash2 size={14} />Kosongkan</button>
         )}
         <button onClick={() => setCartOpen(false)} className="text-ink-3 lg:hidden" aria-label="Tutup"><X size={20} /></button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5">
+        {editOrder && (
+          <div className="mb-3 rounded-2xl bg-canvas p-3">
+            <p className="mb-1 flex justify-between text-xs font-bold uppercase tracking-wide text-ink-3"><span>Sudah di bill</span><span className="tabular">{rupiah(billTotal)}</span></p>
+            <ul className="divide-y divide-line">
+              {billItems.map((i, k) => (
+                <li key={i.id ?? k} className="flex items-center gap-2 py-2 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{i.name}</p>
+                    {i.note && <p className="truncate text-xs text-ink-3">{i.note}</p>}
+                  </div>
+                  <button onClick={() => setBillQty(i.id!, i.qty - 1)} disabled={billBusy} className="grid h-7 w-7 place-items-center rounded-full bg-surface ring-1 ring-line hover:text-danger disabled:opacity-40" aria-label="Kurangi">
+                    {i.qty <= 1 ? <Trash2 size={13} /> : <Minus size={13} />}
+                  </button>
+                  <span className="tabular w-5 text-center font-bold">{i.qty}</span>
+                  <button onClick={() => setBillQty(i.id!, i.qty + 1)} disabled={billBusy || i.qty >= 99} className="grid h-7 w-7 place-items-center rounded-full bg-surface ring-1 ring-line hover:text-primary disabled:opacity-40" aria-label="Tambah"><Plus size={13} /></button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {editOrder && cart.length > 0 && <p className="text-xs font-bold uppercase tracking-wide text-primary">Tambahan baru</p>}
         {cart.length === 0 ? (
           <div className="grid h-full min-h-40 place-items-center text-center">
             <div>
               <ShoppingBag size={32} className="mx-auto text-line" />
-              <p className="mt-2 text-sm text-ink-3">Tap menu di kiri untuk menambahkan.</p>
+              <p className="mt-2 text-sm text-ink-3">{editOrder ? "Tap menu di kiri buat nambah ke bill." : "Tap menu di kiri untuk menambahkan."}</p>
             </div>
           </div>
         ) : (
@@ -99,12 +175,30 @@ export function PosOrder({ outletId, onCreated }: { outletId: string; onCreated:
         )}
       </div>
       <div className="space-y-3 border-t border-line p-5">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama customer (opsional)" className="w-full rounded-xl bg-canvas px-4 py-3 text-sm outline-none ring-1 ring-line placeholder:text-ink-3 focus:ring-2 focus:ring-primary" />
         {err && <p className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{err}</p>}
-        <button onClick={submit} disabled={busy || cart.length === 0} className="flex w-full items-center justify-between rounded-2xl bg-primary px-5 py-4 text-white transition active:scale-[0.98] disabled:opacity-40">
-          <span className="flex items-center gap-2 font-bold">{busy && <Loader2 size={18} className="animate-spin" />}{busy ? "Menyimpan…" : "Lanjut bayar"}</span>
-          <span className="tabular text-lg font-extrabold">{rupiah(total)}</span>
-        </button>
+        {editOrder ? (
+          <div className="flex gap-2">
+            <button onClick={leaveBill} disabled={busy || billBusy} className="rounded-2xl px-4 py-4 text-sm font-bold text-ink-2 ring-1 ring-line hover:bg-canvas">Selesai</button>
+            <button onClick={addToBill} disabled={busy || cart.length === 0} className="flex flex-1 items-center justify-between rounded-2xl bg-primary px-5 py-4 text-white transition active:scale-[0.98] disabled:opacity-40">
+              <span className="flex items-center gap-2 font-bold">{busy && <Loader2 size={18} className="animate-spin" />}Tambah ke bill</span>
+              <span className="tabular text-lg font-extrabold">+{rupiah(total)}</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            <input value={name} onChange={(e) => { setName(e.target.value); setErr(""); }} placeholder="Nama customer / no. meja" className="w-full rounded-xl bg-canvas px-4 py-3 text-sm outline-none ring-1 ring-line placeholder:text-ink-3 focus:ring-2 focus:ring-primary" />
+            <div className="flex gap-2">
+              <button onClick={() => submit("hold")} disabled={busy || cart.length === 0} title="Open bill — simpan dulu, bayar nanti" className="flex flex-col items-center justify-center rounded-2xl px-4 py-2.5 text-xs font-bold text-ink-2 ring-1 ring-line transition hover:bg-canvas active:scale-[0.98] disabled:opacity-40">
+                {busyKind === "hold" ? <Loader2 size={20} className="animate-spin" /> : <PauseCircle size={20} />}
+                Simpan bill
+              </button>
+              <button onClick={() => submit("pay")} disabled={busy || cart.length === 0} className="flex flex-1 items-center justify-between rounded-2xl bg-primary px-5 py-4 text-white transition active:scale-[0.98] disabled:opacity-40">
+                <span className="flex items-center gap-2 font-bold">{busyKind === "pay" && <Loader2 size={18} className="animate-spin" />}{busyKind === "pay" ? "Menyimpan…" : "Bayar"}</span>
+                <span className="tabular text-lg font-extrabold">{rupiah(total)}</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -112,6 +206,12 @@ export function PosOrder({ outletId, onCreated }: { outletId: string; onCreated:
   return (
     <div className="lg:grid lg:grid-cols-[1fr_380px]">
       <section className="p-4 md:p-6">
+        {editOrder && (
+          <div className="mb-3 flex items-center gap-3 rounded-2xl bg-primary-soft px-4 py-3 text-sm">
+            <button onClick={leaveBill} disabled={busy || billBusy} className="grid h-8 w-8 place-items-center rounded-full bg-surface text-primary-strong" aria-label="Kembali"><ArrowLeft size={16} /></button>
+            <p className="text-primary-strong">Nambah item ke bill <b className="tabular">{editOrder.order_no}</b> · {editOrder.customer_name ?? "Tanpa nama"}{!hariIni(editOrder.created_at) && ` · ${tanggalJam(editOrder.created_at)}`}</p>
+          </div>
+        )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <label className="flex flex-1 items-center gap-2.5 rounded-2xl bg-surface px-4 py-3 ring-1 ring-line focus-within:ring-2 focus-within:ring-primary">
             <Search size={18} className="text-ink-3" />

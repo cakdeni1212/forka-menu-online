@@ -1,16 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Search, MapPin, Smartphone, Store, StickyNote, Coffee, X } from "lucide-react";
+import { Search, MapPin, Smartphone, Store, StickyNote, Coffee, X, Plus } from "lucide-react";
 import { supabase, errMsg } from "@/lib/supabase";
-import { rupiah, jam, sejak } from "@/lib/format";
+import { rupiah, hariIni, jamAtauTanggal, sejak } from "@/lib/format";
 import { tableName, type Order } from "@/lib/types";
 
 /** Area pesanan: dari meja, atau lantai yang dipilih customer di QR umum. */
 const areaOf = (o: Order) => o.tables?.area ?? o.area ?? null;
 
 /** Daftar pesanan yang belum dibayar, paling lama menunggu di depan. */
-export function Antrian({ orders, onPay, onChanged }: { orders: Order[]; onPay: (o: Order) => void; onChanged: () => void }) {
+export function Antrian({ orders, onPay, onChanged, onAdd }: { orders: Order[]; onPay: (o: Order) => void; onChanged: () => void; onAdd: (o: Order) => void }) {
   const [search, setSearch] = useState("");
   const [area, setArea] = useState("__all");
   const [now, setNow] = useState(() => Date.now());
@@ -94,14 +94,14 @@ export function Antrian({ orders, onPay, onChanged }: { orders: Order[]; onPay: 
         </div>
       ) : (
         <ul className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {pending.map((o, i) => <OrderTicket key={o.id} o={o} now={now} first={i === 0 && !q} onPay={() => onPay(o)} onChanged={onChanged} />)}
+          {pending.map((o, i) => <OrderTicket key={o.id} o={o} now={now} first={i === 0 && !q} onPay={() => onPay(o)} onAdd={() => onAdd(o)} onChanged={onChanged} />)}
         </ul>
       )}
     </div>
   );
 }
 
-function OrderTicket({ o, now, first, onPay, onChanged }: { o: Order; now: number; first: boolean; onPay: () => void; onChanged: () => void }) {
+function OrderTicket({ o, now, first, onPay, onAdd, onChanged }: { o: Order; now: number; first: boolean; onPay: () => void; onAdd: () => void; onChanged: () => void }) {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -133,7 +133,7 @@ function OrderTicket({ o, now, first, onPay, onChanged }: { o: Order; now: numbe
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <span className={`tabular rounded-full px-2.5 py-1 text-xs font-bold ${lama ? "bg-warn-soft text-warn" : "bg-canvas text-ink-2"}`}>{sejak(o.created_at, now)}</span>
-          <span className="text-xs text-ink-3">{jam(o.created_at)}</span>
+          <span className={`text-xs ${hariIni(o.created_at) ? "text-ink-3" : "font-bold text-warn"}`}>{jamAtauTanggal(o.created_at)}</span>
         </div>
       </div>
 
@@ -144,7 +144,7 @@ function OrderTicket({ o, now, first, onPay, onChanged }: { o: Order; now: numbe
         </span>
         <span className={`flex items-center gap-1 rounded-full px-2.5 py-1 ${o.source === "qr" ? "bg-accent-soft text-accent" : "bg-canvas text-ink-2"}`}>
           {o.source === "qr" ? <Smartphone size={12} /> : <Store size={12} />}
-          {o.source === "qr" ? "Dari HP" : "Kasir"}
+          {o.source === "qr" ? "Dari HP" : "Open bill"}
         </span>
       </div>
 
@@ -171,6 +171,9 @@ function OrderTicket({ o, now, first, onPay, onChanged }: { o: Order; now: numbe
           className={`rounded-xl px-3 py-3 text-sm font-semibold transition ${confirmCancel ? "bg-danger text-white" : "text-ink-3 hover:bg-danger-soft hover:text-danger"}`}
         >
           {confirmCancel ? "Yakin batal?" : "Batal"}
+        </button>
+        <button onClick={onAdd} title="Tambah / ubah item" className="flex items-center gap-1 rounded-xl px-3 py-3 text-sm font-semibold text-ink-2 ring-1 ring-line transition hover:bg-canvas">
+          <Plus size={15} />Item
         </button>
         <button onClick={onPay} className="flex flex-1 items-center justify-between rounded-xl bg-primary px-4 py-3 text-white transition active:scale-[0.98]">
           <span className="text-sm font-bold">Bayar · {count} item</span>

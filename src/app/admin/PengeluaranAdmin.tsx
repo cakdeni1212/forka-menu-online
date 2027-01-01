@@ -28,8 +28,8 @@ const monthLabel = (ym: string) => new Date(ym + "-01T00:00:00Z").toLocaleDateSt
 const dayLabel = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const fmtPct = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 1 });
 
-type Form = { id: string; expense_date: string; group: ExpenseGroup; category: string; amount: string; note: string; paid_with: Expense["paid_with"]; receipt_path: string | null };
-const newForm = (group: ExpenseGroup = "bar"): Form => ({ id: "", expense_date: todayWIB(), group, category: "", amount: "", note: "", paid_with: "cash", receipt_path: null });
+export type Form = { id: string; expense_date: string; group: ExpenseGroup; category: string; amount: string; note: string; paid_with: Expense["paid_with"]; receipt_path: string | null };
+export const newForm = (group: ExpenseGroup = "bar"): Form => ({ id: "", expense_date: todayWIB(), group, category: "", amount: "", note: "", paid_with: "cash", receipt_path: null });
 
 export default function PengeluaranAdmin({ outletId }: { outletId: string }) {
   const [month, setMonth] = useState(todayWIB().slice(0, 7));
@@ -239,7 +239,7 @@ export default function PengeluaranAdmin({ outletId }: { outletId: string }) {
 }
 
 /** Panel catat/ubah pengeluaran, muncul dari kanan (terpisah dari daftar). */
-function ExpenseForm({ outletId, cats, initial, onClose, onSaved }: {
+export function ExpenseForm({ outletId, cats, initial, onClose, onSaved }: {
   outletId: string; cats: ExpenseCategory[]; initial: Form; onClose: () => void; onSaved: (month: string, group: ExpenseGroup, again: boolean) => void;
 }) {
   const [f, setF] = useState(initial);
@@ -617,7 +617,7 @@ function CategoryManager({ cats, onClose, onChanged }: { cats: ExpenseCategory[]
 }
 
 /** Tampilkan nota di layar penuh (foto) atau tombol buka (PDF). */
-function ReceiptViewer({ path, onClose }: { path: string; onClose: () => void }) {
+export function ReceiptViewer({ path, onClose }: { path: string; onClose: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
   const isPdf = path.endsWith(".pdf");
   useEffect(() => {
