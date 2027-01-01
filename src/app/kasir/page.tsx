@@ -90,7 +90,7 @@ function Kasir({ s }: { s: ReturnType<typeof useStaff> }) {
       onNav={(t) => { setEditing(null); setTab(t); }}
       outlets={s.outlets}
       outletId={outletId}
-      onOutlet={s.setOutletId}
+      onOutlet={(id) => { setEditing(null); s.setOutletId(id); }}
       staffName={s.staff?.name}
       onSignOut={s.signOut}
       actions={(tab === "masuk" || tab === "riwayat") && !editing && (
@@ -106,10 +106,10 @@ function Kasir({ s }: { s: ReturnType<typeof useStaff> }) {
           outletId={outletId}
           editOrder={editing}
           onCreated={() => {}}
-          onEditDone={(added) => {
+          onEditDone={async (added) => {
             if (added) toast(`Item ditambah ke ${editing.order_no}`);
+            await loadOrders(); // muat total baru dulu, supaya tombol Bayar tidak memakai total lama
             setEditing(null);
-            loadOrders();
           }}
         />
       )}

@@ -31,8 +31,13 @@ export function PengeluaranKasir({ outletId }: { outletId: string }) {
 
   async function remove(e: Expense) {
     if (!(await confirmDialog({ title: "Hapus pengeluaran?", body: `${e.category} ${rupiah(e.amount)}`, confirmText: "Hapus", danger: true }))) return;
-    const { error } = await supabase().from("expenses").delete().eq("id", e.id);
+    // RLS yang menolak hapus tidak mengembalikan error, hanya 0 baris: cek dulu sebelum nota ikut dihapus
+    const { data, error } = await supabase().from("expenses").delete().eq("id", e.id).select("id");
     if (error) return toast(errMsg(error), "error");
+    if (!data?.length) {
+      toast("Tidak bisa dihapus. Kasir hanya bisa menghapus catatannya sendiri di hari yang sama.", "error");
+      return load();
+    }
     if (e.receipt_path) removeReceipt(e.receipt_path);
     toast("Pengeluaran dihapus");
     load();

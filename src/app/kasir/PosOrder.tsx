@@ -7,6 +7,7 @@ import { rupiah } from "@/lib/format";
 import type { CartLine, Category, Order, Product } from "@/lib/types";
 import { ProductImage } from "@/components/ProductImage";
 import { Stepper } from "@/components/ui/Sheet";
+import { confirmDialog } from "@/components/ui/feedback";
 
 /**
  * Order langsung di kasir (walk-in): grid menu berfoto + keranjang di kanan.
@@ -91,11 +92,20 @@ export function PosOrder({
   const [billItems, setBillItems] = useState(editOrder?.order_items ?? []);
   useEffect(() => setBillItems(editOrder?.order_items ?? []), [editOrder]);
   const billTotal = billItems.reduce((s, i) => s + i.price * i.qty, 0);
+  const [billBusy, setBillBusy] = useState(false); // satu perubahan sekali jalan, supaya tap cepat tidak saling timpa
   async function setBillQty(id: string, qty: number) {
     setErr("");
+    setBillBusy(true);
     const { error } = await supabase().rpc("set_order_item_qty", { p_item_id: id, p_qty: qty });
+    setBillBusy(false);
     if (error) return setErr(errMsg(error));
     setBillItems((b) => (qty <= 0 ? b.filter((i) => i.id !== id) : b.map((i) => (i.id === id ? { ...i, qty } : i))));
+  }
+
+  // Keluar dari mode tambah: jangan buang item yang belum masuk bill tanpa tanya
+  async function leaveBill() {
+    if (cart.length > 0 && !(await confirmDialog({ title: "Item tambahan belum disimpan", body: `${count} item belum masuk ke bill. Tetap keluar?`, confirmText: "Keluar", danger: true }))) return;
+    onEditDone?.(false);
   }
 
   const cartPanel = (
@@ -124,11 +134,11 @@ export function PosOrder({
                     <p className="truncate font-semibold">{i.name}</p>
                     {i.note && <p className="truncate text-xs text-ink-3">{i.note}</p>}
                   </div>
-                  <button onClick={() => setBillQty(i.id!, i.qty - 1)} className="grid h-7 w-7 place-items-center rounded-full bg-surface ring-1 ring-line hover:text-danger" aria-label="Kurangi">
+                  <button onClick={() => setBillQty(i.id!, i.qty - 1)} disabled={billBusy} className="grid h-7 w-7 place-items-center rounded-full bg-surface ring-1 ring-line hover:text-danger disabled:opacity-40" aria-label="Kurangi">
                     {i.qty <= 1 ? <Trash2 size={13} /> : <Minus size={13} />}
                   </button>
                   <span className="tabular w-5 text-center font-bold">{i.qty}</span>
-                  <button onClick={() => setBillQty(i.id!, i.qty + 1)} className="grid h-7 w-7 place-items-center rounded-full bg-surface ring-1 ring-line hover:text-primary" aria-label="Tambah"><Plus size={13} /></button>
+                  <button onClick={() => setBillQty(i.id!, i.qty + 1)} disabled={billBusy || i.qty >= 99} className="grid h-7 w-7 place-items-center rounded-full bg-surface ring-1 ring-line hover:text-primary disabled:opacity-40" aria-label="Tambah"><Plus size={13} /></button>
                 </li>
               ))}
             </ul>
@@ -168,7 +178,7 @@ export function PosOrder({
         {err && <p className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{err}</p>}
         {editOrder ? (
           <div className="flex gap-2">
-            <button onClick={() => onEditDone?.(false)} className="rounded-2xl px-4 py-4 text-sm font-bold text-ink-2 ring-1 ring-line hover:bg-canvas">Selesai</button>
+            <button onClick={leaveBill} disabled={busy || billBusy} className="rounded-2xl px-4 py-4 text-sm font-bold text-ink-2 ring-1 ring-line hover:bg-canvas">Selesai</button>
             <button onClick={addToBill} disabled={busy || cart.length === 0} className="flex flex-1 items-center justify-between rounded-2xl bg-primary px-5 py-4 text-white transition active:scale-[0.98] disabled:opacity-40">
               <span className="flex items-center gap-2 font-bold">{busy && <Loader2 size={18} className="animate-spin" />}Tambah ke bill</span>
               <span className="tabular text-lg font-extrabold">+{rupiah(total)}</span>
@@ -198,7 +208,7 @@ export function PosOrder({
       <section className="p-4 md:p-6">
         {editOrder && (
           <div className="mb-3 flex items-center gap-3 rounded-2xl bg-primary-soft px-4 py-3 text-sm">
-            <button onClick={() => onEditDone?.(false)} className="grid h-8 w-8 place-items-center rounded-full bg-surface text-primary-strong" aria-label="Kembali"><ArrowLeft size={16} /></button>
+            <button onClick={leaveBill} disabled={busy || billBusy} className="grid h-8 w-8 place-items-center rounded-full bg-surface text-primary-strong" aria-label="Kembali"><ArrowLeft size={16} /></button>
             <p className="text-primary-strong">Nambah item ke bill <b className="tabular">{editOrder.order_no}</b> · {editOrder.customer_name ?? "Tanpa nama"}</p>
           </div>
         )}
